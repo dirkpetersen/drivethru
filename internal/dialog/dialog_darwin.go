@@ -38,3 +38,8 @@ func confirm(ctx context.Context, title, msg string) bool {
 func info(ctx context.Context, title, msg string) {
 	osa(ctx, `display dialog (system attribute "DT_PROMPT") with title (system attribute "DT_TITLE") buttons {"OK"} default button "OK"`, "DT_TITLE="+title, "DT_PROMPT="+msg)
 }
+
+func notice(title, msg string) func() {
+	osa(context.Background(), `display notification (system attribute "DT_PROMPT") with title (system attribute "DT_TITLE")`, "DT_TITLE="+title, "DT_PROMPT="+msg)
+	return func() {}
+}

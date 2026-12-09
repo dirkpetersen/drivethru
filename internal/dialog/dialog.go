@@ -26,3 +26,8 @@ func Info(ctx context.Context, title, msg string) { info(ctx, title, msg) }
 
 // ErrNoTool means Linux has neither zenity nor kdialog installed.
 var ErrNoTool = errors.New("no dialog program found: install zenity or kdialog")
+
+// Notice shows msg without waiting for the user, for example "approve the
+// sign-in on your phone". The returned function closes it (where the OS
+// allows; a macOS notification closes by itself).
+func Notice(title, msg string) (closeNotice func()) { return notice(title, msg) }

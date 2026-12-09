@@ -60,3 +60,16 @@ func info(ctx context.Context, title, msg string) {
 	}
 	run(ctx, "--info", "--no-markup", "--title", title, "--text", msg)
 }
+
+func notice(title, msg string) func() {
+	switch tool() {
+	case "zenity":
+		return startNotice(exec.Command("zenity", "--info", "--no-markup", "--title", title, "--text", msg))
+	case "kdialog":
+		return startNotice(exec.Command("kdialog", "--title", title, "--msgbox", msg))
+	}
+	if _, err := exec.LookPath("notify-send"); err == nil {
+		exec.Command("notify-send", title, msg).Run()
+	}
+	return func() {}
+}

@@ -15,6 +15,7 @@ import (
 
 	"fyne.io/systray"
 
+	"github.com/dirkpetersen/drivethru/internal/autostart"
 	"github.com/dirkpetersen/drivethru/internal/dialog"
 	"github.com/dirkpetersen/drivethru/internal/drive"
 	"github.com/dirkpetersen/drivethru/internal/icon"
@@ -34,6 +35,9 @@ type app struct {
 	busy bool
 
 	status, toggle, open *systray.MenuItem
+
+	noticeMu    sync.Mutex
+	closeNotice func() // closes the sign-in notice on screen, if any
 }
 
 func runTray(ctx context.Context) int {
@@ -71,6 +75,7 @@ func (a *app) ready() {
 	a.open = systray.AddMenuItem("Open drive", "Show the drive's files")
 	a.open.Disable()
 	settings := systray.AddMenuItem("Change drive…", "Change the server, folder or drive letter")
+	login := systray.AddMenuItemCheckbox("Start when I log in", "Start DriveThru and connect the drive when you log in", autostart.Enabled())
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Quit DriveThru", "Disconnect and quit")
 
@@ -88,6 +93,15 @@ func (a *app) ready() {
 				a.openDrive()
 			case <-settings.ClickedCh:
 				go a.changeDrive()
+			case <-login.ClickedCh:
+				on := !login.Checked()
+				if err := setAutostart(on); err != nil {
+					go dialog.Info(a.ctx, title, "Changing \"Start when I log in\" failed: "+err.Error())
+				} else if on {
+					login.Check()
+				} else {
+					login.Uncheck()
+				}
 			case <-quit.ClickedCh:
 				a.disconnect()
 				systray.Quit()
@@ -103,6 +117,10 @@ func (a *app) ready() {
 		d, err := drive.Load()
 		switch {
 		case errors.Is(err, drive.ErrNotSet):
+			// First run: start at login by default, so the drive is there after a restart.
+			if err := setAutostart(true); err == nil {
+				login.Check()
+			}
 			a.changeDrive()
 		case err != nil:
 			dialog.Info(a.ctx, title, err.Error())
@@ -452,9 +470,27 @@ func (p prompter) Ask(ctx context.Context, q sshx.Question) (string, error) {
 // Notify shows sign-in progress (for example "approve the push on your
 // phone") in the tray menu; an empty message clears it.
 func (p prompter) Notify(msg string) {
+	p.a.noticeMu.Lock()
+	if p.a.closeNotice != nil {
+		p.a.closeNotice()
+		p.a.closeNotice = nil
+	}
+	if msg != "" {
+		p.a.closeNotice = dialog.Notice(title, msg)
+	}
+	p.a.noticeMu.Unlock()
 	if msg == "" {
 		p.a.setStatus("Signing in…")
 		return
 	}
 	p.a.setStatus(msg)
+}
+
+// setAutostart turns "Start when I log in" on or off for the running copy.
+func setAutostart(on bool) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return autostart.Set(on, exe)
 }

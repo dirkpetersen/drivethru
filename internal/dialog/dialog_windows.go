@@ -70,3 +70,21 @@ func confirm(_ context.Context, title, msg string) bool {
 func info(_ context.Context, title, msg string) {
 	messageBox(title, msg, windows.MB_OK|windows.MB_ICONINFORMATION)
 }
+
+const noticeScript = `Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$f = New-Object System.Windows.Forms.Form
+$f.Text = $env:DT_TITLE; $f.TopMost = $true; $f.FormBorderStyle = 'FixedDialog'
+$f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.StartPosition = 'CenterScreen'
+$f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'; $f.Padding = 16
+$l = New-Object System.Windows.Forms.Label
+$l.Text = $env:DT_PROMPT; $l.AutoSize = $true; $l.MaximumSize = New-Object System.Drawing.Size(460,0)
+$f.Controls.Add($l)
+[void]$f.ShowDialog()`
+
+func notice(title, msg string) func() {
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", noticeScript)
+	cmd.Env = append(os.Environ(), "DT_TITLE="+title, "DT_PROMPT="+msg)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	return startNotice(cmd)
+}

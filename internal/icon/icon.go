@@ -73,3 +73,6 @@ func ICO(n int, connected bool) []byte {
 	b.Write(p)
 	return b.Bytes()
 }
+
+// Image returns the n x n icon as an image.
+func Image(n int, connected bool) image.Image { return draw(n, connected) }

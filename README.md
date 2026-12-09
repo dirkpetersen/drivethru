@@ -1,3 +1,11 @@
+<p align="center"><img src="assets/banner.svg" alt="DriveThru: grab your files to go. A folder on your SSH server as a drive, on Windows, macOS and Linux." width="100%"></p>
+
+<p align="center">
+  <a href="https://github.com/dirkpetersen/drivethru/actions/workflows/ci.yml"><img src="https://github.com/dirkpetersen/drivethru/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/dirkpetersen/drivethru/releases/latest"><img src="https://img.shields.io/github/v/release/dirkpetersen/drivethru" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+</p>
+
 # 🚗 DriveThru
 
 **Grab your files to go.**
@@ -18,6 +26,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 - **Bastion hosts.** Reach servers that sit behind a jump host.
 - **Signs in once.** One authenticated SSH connection carries all file traffic, so you approve a Duo push once, not for every file.
 - **Reconnects on its own.** Laptop went to sleep or Wi-Fi dropped? DriveThru signs in again (silently if you use keys).
+- **Starts when you log in** (on by default, a checkbox in the menu), so your drive is waiting when you sign in.
 - **Office ready.** rclone's full VFS cache keeps the files you open on your disk, so Word, Excel and PowerPoint open, edit and save files like on a local drive.
 - **A single file.** Download one program; it copies itself to your `.local/bin` folder and starts in the tray.
 
@@ -58,7 +67,9 @@ The release files are not yet code-signed. On Windows, SmartScreen may ask you t
    - **macOS:** `/Volumes/<service>` (or `~/<service>` when that cannot be made)
    - **Linux:** `~/<service>`
 
-Click the tray icon for **Open drive**, **Disconnect**, **Change drive…** and **Quit**.
+Click the tray icon for **Open drive**, **Disconnect**, **Change drive…**, **Start when I log in** and **Quit**.
+
+When the server sends a two-factor request, DriveThru shows a small window that says so, until you approve it on your phone.
 
 ## 🔑 Sign-in
 
