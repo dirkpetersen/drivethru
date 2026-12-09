@@ -3,6 +3,7 @@ package install
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -40,7 +41,8 @@ func TestSelfLinux(t *testing.T) {
 	if b, _ := os.ReadFile(dest); string(b) != "v1" || r.Exe != dest {
 		t.Fatalf("copy: %q at %s", b, r.Exe)
 	}
-	if fi, _ := os.Stat(dest); fi.Mode().Perm()&0o100 == 0 {
+	// Windows file systems have no executable bit.
+	if fi, _ := os.Stat(dest); runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("copy not executable: %v", fi.Mode())
 	}
 	d, _ := os.ReadFile(filepath.Join(home, ".local", "share", "applications", "drivethru.desktop"))
