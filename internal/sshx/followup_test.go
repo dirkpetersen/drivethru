@@ -243,8 +243,15 @@ func pwAnswers(qs []string) []string {
 func TestConnectDidNotComeUpNamesHelperLog(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	sock := filepath.Join(t.TempDir(), "h.sock")
-	_, err := Connect(context.Background(), "osu", &fakePrompter{}, ConnectOptions{
+	// A short folder: macOS limits socket paths to 104 bytes, and its
+	// t.TempDir() paths are longer.
+	dir, err := os.MkdirTemp("/tmp", "dt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "h.sock")
+	_, err = Connect(context.Background(), "osu", &fakePrompter{}, ConnectOptions{
 		SocketPath: sock, Spawn: func() error { return nil }, Wait: 100 * time.Millisecond,
 	})
 	want := filepath.Join(state, "drivethru", "ssh-helper.log")

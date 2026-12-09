@@ -37,6 +37,8 @@ jobs:
       - run: make live TARGET=$USER@localhost
   windows:
     runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0" # cgofuse talks to WinFsp without cgo; with cgo it needs FUSE headers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
