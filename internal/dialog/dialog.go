@@ -1,0 +1,28 @@
+// Package dialog shows small native dialogs: a text question, a yes/no
+// question and a message. Windows uses WinForms through PowerShell and
+// MessageBox, macOS uses osascript, Linux uses zenity or kdialog. Text goes
+// to the helper programs as arguments or environment variables, never
+// through a shell, and answers come back on stdout, never through a file.
+package dialog
+
+import (
+	"context"
+	"errors"
+)
+
+// ErrCanceled means the user closed the dialog or chose Cancel.
+var ErrCanceled = errors.New("canceled")
+
+// Ask shows a question with a text field. secret hides what is typed.
+func Ask(ctx context.Context, title, prompt, def string, secret bool) (string, error) {
+	return ask(ctx, title, prompt, def, secret)
+}
+
+// Confirm shows a yes/no question and reports whether the user chose yes.
+func Confirm(ctx context.Context, title, msg string) bool { return confirm(ctx, title, msg) }
+
+// Info shows a message with an OK button and waits until it is closed.
+func Info(ctx context.Context, title, msg string) { info(ctx, title, msg) }
+
+// ErrNoTool means Linux has neither zenity nor kdialog installed.
+var ErrNoTool = errors.New("no dialog program found: install zenity or kdialog")
