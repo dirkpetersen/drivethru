@@ -31,6 +31,9 @@ func writeExe(t *testing.T, p, body string) string {
 }
 
 func TestSelfLinux(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("simulates Linux paths and file modes, which a Windows file system cannot hold")
+	}
 	home := layout(t, "linux")
 	exe := writeExe(t, filepath.Join(home, "Downloads", "drivethru-linux-amd64"), "v1")
 	r, err := Self(exe, true, []byte("png"))
@@ -41,8 +44,7 @@ func TestSelfLinux(t *testing.T) {
 	if b, _ := os.ReadFile(dest); string(b) != "v1" || r.Exe != dest {
 		t.Fatalf("copy: %q at %s", b, r.Exe)
 	}
-	// Windows file systems have no executable bit.
-	if fi, _ := os.Stat(dest); runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
+	if fi, _ := os.Stat(dest); fi.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("copy not executable: %v", fi.Mode())
 	}
 	d, _ := os.ReadFile(filepath.Join(home, ".local", "share", "applications", "drivethru.desktop"))
