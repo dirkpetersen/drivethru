@@ -58,3 +58,35 @@ func TestApplySetup(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 }
+
+func TestNoMacFUSE(t *testing.T) {
+	for _, c := range []struct {
+		args       []string
+		given      string
+		before, on string // the setting before, and after apply on a Mac
+	}{
+		{[]string{"--unattended"}, "", "", drive.MacFUSE},
+		{[]string{"--unattended"}, "", drive.MacNFS, drive.MacNFS}, // keeps the choice
+		{[]string{"--unattended", "--no-mac-fuse"}, drive.MacNFS, "", drive.MacNFS},
+		{[]string{"--unattended", "--no-mac-fuse"}, drive.MacNFS, drive.MacFUSE, drive.MacNFS},
+		{[]string{"--unattended", "--no-mac-fuse=false"}, drive.MacFUSE, drive.MacNFS, drive.MacFUSE},
+		{nil, "", "", ""}, // the user is asked
+		{[]string{"--no-mac-fuse"}, drive.MacNFS, "", drive.MacNFS},
+	} {
+		o, err := parseSetup(c.args, io.Discard)
+		if err != nil || o.macMount != c.given {
+			t.Errorf("%q: %q, %v; want %q", c.args, o.macMount, err, c.given)
+		}
+		d := drive.Drive{MacMount: c.before}
+		if err := o.apply(&d, sshconfig.Paths{SSHDir: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		want := c.before
+		if runtime.GOOS == "darwin" {
+			want = c.on
+		}
+		if d.MacMount != want {
+			t.Errorf("%q after %q: %q, want %q", c.args, c.before, d.MacMount, want)
+		}
+	}
+}

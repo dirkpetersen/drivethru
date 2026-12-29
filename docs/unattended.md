@@ -16,6 +16,7 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | `--service-name` | The first part of the server name. A service with the same name is replaced. |
 | `--folder` | The home folder on the server |
 | `--drive-letter` | The letter DriveThru already uses, otherwise the first free one counting down from `T` |
+| `--no-mac-fuse` | Off: on a Mac with [macFUSE](how-it-works.md#macfuse), DriveThru uses it. With this option it uses NFS, also when macFUSE is installed later. `--no-mac-fuse=false` turns macFUSE on again. |
 
 Run it once per service to set up several. A DriveThru that is already running picks up the change within seconds. Without `--ssh-server`, it only installs the new file and keeps the services.
 
@@ -30,6 +31,8 @@ Without `--unattended`, the same options fill in the setup questions.
 2. Run DriveThru in the context of the user, for example from a logon script.
 
 If WinFsp is missing, DriveThru installs it only when it already has administrator rights. Without them it shows no prompt, changes nothing and ends with exit code 1.
+
+On a Mac, nobody is asked about macFUSE. When it is installed but does not work, for example because its kernel extension is not allowed, DriveThru uses NFS. The FSKit mode of macFUSE is not supported. Read [the warning about shared Macs](how-it-works.md#shared-macs) first.
 
 Signing in to the server can still ask the user for a password or a two-factor approval. SSH keys avoid that.
 

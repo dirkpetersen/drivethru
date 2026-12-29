@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What DriveThru is
 
-A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH servers ("services") as ONE drive with a folder per service: `T:` on Windows (network mode, `\\sshfs\DriveThru`), `/Volumes/drivethru` or `~/drivethru` on macOS (rclone NFS mount), `~/drivethru` on Linux (FUSE). It embeds rclone v1.76.1 as a library (sftp and combine backends, VFS cache, mount). README.md is the user-facing description; keep it true to the code.
+A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH servers ("services") as ONE drive with a folder per service: `T:` on Windows (network mode, `\\sshfs\DriveThru`), `/Volumes/drivethru` or `~/drivethru` on macOS (macFUSE if installed, else rclone NFS mount), `~/drivethru` on Linux (FUSE). It embeds rclone v1.76.1 as a library (sftp and combine backends, VFS cache, mount). README.md is the user-facing description; keep it true to the code.
 
 ## Owner decisions (2026-12-08)
 
@@ -23,6 +23,7 @@ A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH se
 - Ransomware warning (2026-12-28): 5 files that suddenly look encrypted stop all changes and ask "Is this what you intended?"; the user can dismiss it, also in the Enterprise edition, but only by typing the word yes (any case), never by a click. Only this trigger was chosen, no limits on the number of changed files.
 - Tray icon colors (2026-12-28): blue = connected, orange = files wait for upload, green = uploading, red = problem (failed upload, lost service, ransomware hold), gray = not connected. `state` in `tray.go` decides; `watchUploads` polls rclone's upload queue every 0.5 s.
 - About (2026-12-28, `about.go`) is the last menu item: version, credits, and an upgrade from the latest GitHub release (`internal/release`, SHA-256 digest required), checked only when the user opens it. The WinFsp notice and link in About and README are a condition of its license: keep them word for word.
+- macFUSE (2026-12-29): best-effort detection (`internal/drive/macfuse.go`), kernel extension only, never FSKit. When found, the user is asked once, with Yes (recommended) as the default; the answer is `mac_mount` in `drive.json` and **Use macFUSE** in the menu. `--unattended` uses it without asking, `--no-mac-fuse` prevents that. If it does not work, NFS takes over and the menu says so. DriveThru never installs macFUSE (license).
 - WinFsp: if missing, say that admin rights are needed, download the newest MSI from the WinFsp GitHub releases (SHA-256 digest checked), run `msiexec` elevated (UAC).
 - Sign-in and setup UI: small native dialogs (WinForms via PowerShell and MessageBox on Windows, osascript on macOS, zenity/kdialog on Linux). No Wails, no WebView.
 - rclone settings come from the rclone mount/VFS docs and must work with MS Office files (see `vfsSettings` in `internal/drive/mount.go` and the README table).
@@ -43,7 +44,8 @@ A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH se
 - `cmd/drivethru-winres`: writes `cmd/drivethru/rsrc_windows_*.syso` (icon and version info; gitignored); `make windows` runs it. The icon is drawn in code (`internal/icon`); `assets/banner.svg` is the README banner and `assets/social-preview.png` the repo social preview.
 - SFTP tuning was measured (2026-12-28, 40 ms round trip): `chunk_size` 255Ki, `vfs_read_chunk_streams` and `multithread_upload` gave nothing or less, so rclone's defaults stay.
 - `systray` can only append, so `buildMenu` rebuilds the whole menu when the services change. Removing an item closes its `ClickedCh`: check `ok`, or a removal looks like a click.
-- Mount method per OS: `cmount` (Windows, needs build tag `cmount`, no cgo), `nfsmount` (macOS), `mount` (Linux). macOS needs cgo only for the systray.
+- Mount method per OS: `cmount` (Windows, needs build tag `cmount`, no cgo), macFUSE (`mount_macfuse.go`, tag `cmount` with cgo) with `nfsmount` as the fallback (macOS), `mount` (Linux). `mount_fuse.go` is what WinFsp and macFUSE share. The Mac build needs the macFUSE headers (`brew install --cask macfuse`, or `MACFUSE=false`); the library is loaded at run time, so the binary also runs without it. If the Mac binary is ever signed with the hardened runtime, it needs the entitlement to load other libraries.
+- The macOS NFS server has no password: other users of the same Mac can reach the drive. macFUSE without `allow_other` does not have this problem.
 - Deliberate change from yeetl: `sshx.Dial` offers default key files and agent keys to every host, not only key-only hosts (`capSigners` still limits the count).
 
 ## Build and test
@@ -72,4 +74,4 @@ powershell -ExecutionPolicy Bypass -File make.ps1 check
 - CI: `.github/workflows/ci.yml` (check, cross builds, govulncheck, live test against a local sshd, `make.ps1 check` on Windows, macOS build). `release.yml` on a `v*` tag builds all binaries and publishes a GitHub release with `SHA256SUMS`.
 - Release: add the changes to `docs/changelog.md`, merge to `main`, then push a tag `vX.Y.Z` (only when the owner asks). The file names in the Makefile are what the upgrade in About looks for (`releaseFile`), and the tag must be plain `vX.Y.Z` for `release.Newer`.
 - Documentation site (2026-12-28, owner: Zensical): `docs/*.md` and `zensical.toml`, published to https://dirkpetersen.github.io/drivethru/ by `.github/workflows/docs.yml` on every push to `main`. Check with `pip install zensical==0.1.8` and `zensical build --clean --strict`. When behavior changes, update `docs/`, README.md and this file. `docs/images/icon-*.png` are `internal/icon` at 128 px.
-- macOS: CI runs the live tests (NFS mount) and opens every dialog (`DRIVETHRU_DIALOGS=1`) on GitHub's Mac runners. Not tested by hand yet: the menu bar, Finder, Office for Mac, two-factor sign-in, and on Windows the silent WinFsp install.
+- macOS: CI runs the live tests (NFS mount) and opens every dialog (`DRIVETHRU_DIALOGS=1`) on GitHub's Mac runners. GitHub's Macs cannot load the macFUSE kernel extension, so CI tests only that NFS takes over. Not tested by hand yet: the macFUSE drive itself, the menu bar, Finder, Office for Mac, two-factor sign-in, and on Windows the silent WinFsp install.

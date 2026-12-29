@@ -10,6 +10,11 @@ STANDARD := $(filter false,$(ENTERPRISE))
 # edited there. HOME_NO_UPLOAD=false builds without this limit.
 HOME_NO_UPLOAD ?= true
 HOME_UPLOAD := $(filter false,$(HOME_NO_UPLOAD))
+# The Mac build can use macFUSE where it is installed. Building needs its
+# headers (brew install --cask macfuse); MACFUSE=false builds without it.
+MACFUSE ?= true
+MACTAG := $(if $(filter false,$(MACFUSE)),,cmount)
+LIVETAG := $(if $(filter Darwin,$(shell uname -s)),$(MACTAG))
 TAGS := $(strip $(if $(STANDARD),standard) $(if $(HOME_UPLOAD),home_upload))
 NAME := drivethru$(if $(STANDARD),-standard)$(if $(HOME_UPLOAD),-home-upload)
 # Windows version resources need dotted numbers: v0.0.1 -> 0.0.1, else 0.0.0.
@@ -33,7 +38,7 @@ test:
 
 # End-to-end mount over SSH, e.g. make live TARGET=$(USER)@localhost
 live:
-	DRIVETHRU_LIVE=$(TARGET) go test -count=1 -run TestLive -v $(PKG)
+	DRIVETHRU_LIVE=$(TARGET) go test -tags "$(LIVETAG)" -count=1 -run TestLive -v $(PKG)
 
 windows:
 	go run ./cmd/drivethru-winres -arch amd64 -version $(WINVER) -o cmd/drivethru/rsrc_windows_amd64.syso
@@ -47,8 +52,8 @@ linux:
 
 # macOS needs cgo for the menu bar icon, so it builds on a Mac only.
 mac:
-	CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-macos-arm64 $(PKG)
-	CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-macos-amd64 $(PKG)
+	CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -tags "$(MACTAG) $(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-macos-arm64 $(PKG)
+	CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -tags "$(MACTAG) $(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-macos-amd64 $(PKG)
 	lipo -create -output dist/$(NAME)-macos dist/$(NAME)-macos-arm64 dist/$(NAME)-macos-amd64
 	rm dist/$(NAME)-macos-arm64 dist/$(NAME)-macos-amd64
 

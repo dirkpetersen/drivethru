@@ -29,7 +29,7 @@ Get the file for your computer from the [latest release](https://github.com/dirk
 
 === "macOS"
 
-    Needs macOS 12 or later, and no other software.
+    Needs macOS 12 or later, and no other software. If [macFUSE](how-it-works.md#macfuse) is installed, DriveThru can use it.
 
     ```bash
     cd ~/Downloads
@@ -37,6 +37,9 @@ Get the file for your computer from the [latest release](https://github.com/dirk
     chmod +x drivethru-macos
     ./drivethru-macos
     ```
+
+    !!! warning "Shared Macs"
+        Without macFUSE, other users who are logged in to the same Mac could reach your files while the drive is connected. See [Shared Macs](how-it-works.md#shared-macs).
 
 === "Linux"
 

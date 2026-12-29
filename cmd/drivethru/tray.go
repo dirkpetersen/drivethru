@@ -42,6 +42,7 @@ type app struct {
 	left    int             // files that wait for their upload until the next connect
 
 	first     setup // command line options for a service to add
+	macAsked  bool  // the user just chose macFUSE; guarded by busy
 	guard     *drive.Guard
 	aboutOpen sync.Mutex // held while About is on screen
 	restart   string     // the upgraded program to start after quitting; guarded by mu
@@ -135,11 +136,18 @@ func (a *app) start() {
 		if setAutostart(true) == nil {
 			a.rebuildMenu()
 		}
+		a.mu.Lock()
+		a.d.MacMount = a.first.macMount
+		a.mu.Unlock()
 		go a.addService()
 		return
 	}
 	if err == nil {
 		d, err = enforceAccount(d)
+	}
+	if m := a.first.macMount; err == nil && m != "" && m != d.MacMount {
+		d.MacMount = m
+		err = drive.Save(d)
 	}
 	if err != nil {
 		dialog.Info(a.ctx, title, err.Error())
@@ -351,6 +359,7 @@ func (a *app) buildMenu(always bool) {
 	defer a.menuMu.Unlock()
 	a.mu.Lock()
 	services, on, connected := a.d.Services, map[string]bool{}, a.m != nil
+	macMount, macWorks := a.d.MacMount, a.m == nil || a.m.MacFUSE
 	if connected {
 		for _, s := range a.m.Services {
 			on[s.Name] = !a.lost[s.Alias]
@@ -358,7 +367,8 @@ func (a *app) buildMenu(always bool) {
 	}
 	a.mu.Unlock()
 	held := a.guard.Held() != nil
-	key := fmt.Sprint(connected, on, services, held)
+	macFUSE := drive.MacFUSEInstalled()
+	key := fmt.Sprint(connected, on, services, held, macFUSE, macMount, macWorks)
 	if a.menuStop != nil {
 		if !always && key == a.menuKey {
 			return
@@ -417,6 +427,13 @@ func (a *app) buildMenu(always bool) {
 
 	if runtime.GOOS == "windows" {
 		onClick(systray.AddMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
+	}
+	if macFUSE {
+		text, use := "Use macFUSE", macMount == drive.MacFUSE
+		if use && !macWorks {
+			text += " (does not work, using NFS)"
+		}
+		onClick(systray.AddMenuItemCheckbox(text, "Show the drive with macFUSE. Other users of this Mac cannot reach it then", use), func() { a.useMacFUSE(!use) })
 	}
 	login := systray.AddMenuItemCheckbox("Start when I log in", "Start DriveThru and connect the drive when you log in", autostart.Enabled())
 	onClick(login, func() {
@@ -493,6 +510,10 @@ func (a *app) connectAll() (problems []string) {
 	if err := a.ensureWinFsp(); err != nil {
 		return []string{err.Error()}
 	}
+	d, err := a.askMacFUSE(d)
+	if err != nil {
+		return []string{err.Error()}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return []string{err.Error()}
@@ -527,6 +548,12 @@ func (a *app) connectAll() (problems []string) {
 	a.mu.Lock()
 	a.m, a.lost, a.left = m, map[string]bool{}, 0
 	a.mu.Unlock()
+	if a.macAsked {
+		a.macAsked = false
+		if !m.MacFUSE {
+			go dialog.Info(a.ctx, title, macFUSEText)
+		}
+	}
 	go func() {
 		err := <-m.Errors()
 		a.mu.Lock()
@@ -683,6 +710,42 @@ func (a *app) checkLogins() {
 		}
 		dialog.Info(a.ctx, title, msg+"Your other services still work. To try again, choose the service in the menu, then Connect again.")
 	}
+}
+
+// askMacFUSE asks once whether to use an installed macFUSE and returns d with
+// the answer. The caller is between begin and end.
+func (a *app) askMacFUSE(d drive.Drive) (drive.Drive, error) {
+	if d.MacMount != "" || !drive.MacFUSEInstalled() {
+		return d, nil
+	}
+	d.MacMount = drive.MacNFS
+	if dialog.Confirm(a.ctx, title, "macFUSE is installed on this Mac. Use it to show the drive? This is recommended: other users of this Mac cannot reach your files then.\n\n"+
+		"If you choose No, DriveThru uses the NFS client of macOS. You can change this later in the menu.") {
+		d.MacMount, a.macAsked = drive.MacFUSE, true
+	}
+	if a.ctx.Err() != nil { // quitting is not an answer
+		return d, a.ctx.Err()
+	}
+	a.mu.Lock()
+	a.d.MacMount = d.MacMount
+	a.mu.Unlock()
+	return d, drive.Save(d)
+}
+
+const macFUSEText = "macFUSE does not work yet, so DriveThru uses NFS for now. Your drive is connected.\n\n" +
+	"macOS must allow the kernel extension of macFUSE first: open System Settings, Privacy & Security, choose Allow and restart. " +
+	"Macs with Apple silicon also need a change in Recovery Mode. The macFUSE website has the steps: https://macfuse.github.io\n\n" +
+	"DriveThru tries macFUSE again each time it connects."
+
+// useMacFUSE switches between macFUSE and NFS.
+func (a *app) useMacFUSE(on bool) {
+	a.change(func(d *drive.Drive) error {
+		d.MacMount, a.macAsked = drive.MacNFS, on
+		if on {
+			d.MacMount = drive.MacFUSE
+		}
+		return nil
+	})
 }
 
 // ensureWinFsp offers to install WinFsp on Windows when it is missing.

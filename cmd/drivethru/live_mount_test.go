@@ -86,12 +86,13 @@ func TestMountProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := drive.Mount(context.Background(), drive.Drive{}, g, []drive.Service{d},
+	m, err := drive.Mount(context.Background(), drive.Drive{MacMount: os.Getenv("DRIVETHRU_MAC_MOUNT")}, g, []drive.Service{d},
 		func(alias string) []string { return []string{os.Getenv("DRIVETHRU_BIN"), "ssh-exec", alias} })
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Println("\nmounted at " + m.Point)
+	fmt.Printf("\nmacFUSE installed: %v, used: %v\n", drive.MacFUSEInstalled(), m.MacFUSE)
+	fmt.Println("mounted at " + m.Point)
 	io.Copy(io.Discard, os.Stdin) // until Unmount
 	if err := m.Unmount(); err != nil {
 		t.Fatal(err)

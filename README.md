@@ -37,7 +37,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | **OS** | Windows 10 or 11 (x64 or ARM64) | macOS 12 or later (Apple Silicon or Intel) | x64 or ARM64 with a system tray |
-| **Extra software** | [WinFsp](https://winfsp.dev). DriveThru offers to download and install it; you must be an administrator for that, once. | Nothing (uses the NFS client built into macOS) | FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs |
+| **Extra software** | [WinFsp](https://winfsp.dev). DriveThru offers to download and install it; you must be an administrator for that, once. | Nothing: DriveThru uses [macFUSE](https://macfuse.github.io) if you have it (recommended on shared Macs; needs its kernel extension, FSKit is not supported), else the NFS client built into macOS (read [the warning about shared Macs](https://dirkpetersen.github.io/drivethru/how-it-works/#shared-macs)) | FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs |
 
 ## 📦 Installation
 
@@ -77,7 +77,7 @@ Choose **About DriveThru…** at the bottom of the menu. It asks GitHub for the 
 
 To add another server or folder, choose **Add Service…** in the menu. It appears next to the others on the same drive. Services on the same server with the same user name share one sign-in.
 
-Click the tray icon for **Open drive**, **Disconnect**, your services (each with **Open**, **Change…** and **Remove…**), **Add Service…**, **Change drive letter…** (Windows), **Start when I log in**, **Quit** and **About DriveThru…**. **Change…** shows all settings of a service in one window.
+Click the tray icon for **Open drive**, **Disconnect**, your services (each with **Open**, **Change…** and **Remove…**), **Add Service…**, **Change drive letter…** (Windows), **Use macFUSE** (Macs that have it), **Start when I log in**, **Quit** and **About DriveThru…**. **Change…** shows all settings of a service in one window.
 
 The color of the icon shows what happens with your files; the first line of the menu says it in words:
 
@@ -107,6 +107,7 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | `--service-name` | the first part of the server name. A service with the same name is replaced. |
 | `--folder` | your home folder on the server |
 | `--drive-letter` | the letter already in use by DriveThru, else the first free one counting down from `T` |
+| `--no-mac-fuse` | off: on a Mac, macFUSE is used when it is installed. With this option DriveThru uses NFS. |
 
 It installs DriveThru, saves the service and starts the tray without showing any window. A DriveThru that is already running picks up the change within seconds. Run it as the user who will use the drive, not as SYSTEM. Signing in to the server can still ask for a password or a two-factor approval.
 
@@ -162,6 +163,8 @@ Saved files wait about 5 seconds on your computer before they go to the server. 
 A file looks encrypted when it is random data although its type (`.docx`, `.pdf`, `.txt`, …) or its earlier content says otherwise. Password-protected Office and PDF files do not count.
 
 This limits the damage; it does not replace backups. Up to 4 files can be changed before the warning, encryption that leaves the start of a file readable is not noticed, and a program that runs under your account can get around DriveThru. Keep snapshots or backups on the server.
+
+**For IT departments: a speed bump, not a wall.** Many storage systems accept SMB connections from any computer with a valid password, also from an infected standalone computer without endpoint security. The Enterprise edition of DriveThru runs only on managed computers, and SFTP lets remote users come in through a bastion host with two-factor sign-in. This helps only if you also restrict SMB, control access on the SSH server (other SFTP programs can connect too) and keep backups. [More about this](https://dirkpetersen.github.io/drivethru/ransomware/#a-speed-bump-in-a-ransomware-strategy).
 
 ## 🛠️ Building from source
 

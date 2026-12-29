@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.0.1
+
+**New**
+
+- On a Mac with [macFUSE](how-it-works.md#macfuse), DriveThru offers to use it. Other users of the Mac cannot reach your files then. `--no-mac-fuse` turns this off in an [unattended setup](unattended.md).
+- The documentation explains how DriveThru can be [part of a ransomware strategy](ransomware.md#a-speed-bump-in-a-ransomware-strategy).
+
+**Known limits**
+
+- macFUSE needs its kernel extension; [FSKit is not supported](how-it-works.md#macfuse). This way was not tested on a real Mac yet.
+
 ## v1.0.0
 
 The first production release.
@@ -39,6 +50,7 @@ The first production release.
 
 - The files are not code-signed.
 - The macOS version is tested automatically on a Mac (the drive over SSH, and that each dialog opens), but nobody has used it by hand yet. Please report problems.
+- On a [shared Mac](how-it-works.md#shared-macs), other users who are logged in could reach your files while the drive is connected.
 - When you may not change a file on the server, you notice only when the upload fails and the icon turns red.
 
 ## v0.0.1

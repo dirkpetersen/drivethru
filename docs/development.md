@@ -18,6 +18,8 @@ You need Go (the version is in `go.mod`) and Git. Development works on Windows a
     make mac             # on a Mac only: the menu bar needs cgo
     ```
 
+    `make mac` and `make live` on a Mac need the headers of macFUSE: `brew install --cask macfuse`. `MACFUSE=false` builds without macFUSE.
+
 Add `ENTERPRISE=false` (or `-Enterprise false`) for the [standard edition](editions.md).
 
 !!! warning

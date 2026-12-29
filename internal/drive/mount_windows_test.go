@@ -4,11 +4,14 @@ package drive
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/rclone/rclone/cmd/mountlib"
+	"github.com/rclone/rclone/vfs"
 	"golang.org/x/sys/windows"
 
 	"github.com/dirkpetersen/drivethru/internal/winfsp"
@@ -17,6 +20,7 @@ import (
 var (
 	lastMounted *Mounted // by mountLocal
 	localOne    string   // the local folder of its service one
+	macMount    string   // the setting mountLocal uses
 )
 
 // mountLocal shows two temporary local folders as the services one and two,
@@ -57,7 +61,7 @@ func mountRule(t *testing.T, r *homeRule) string {
 	}
 	w := g.wrap(f)
 	w.home = r
-	m, err := mountFs(Drive{Letter: letter}, w)
+	m, err := mountFs(Drive{Letter: letter, MacMount: macMount}, w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,5 +238,46 @@ func TestHomeNoUpload(t *testing.T) {
 	}
 	if b, err := os.ReadFile(doc); err != nil || string(b) != "three" {
 		t.Errorf("after saving: %q, %v", b, err)
+	}
+}
+
+// TestMacFUSEFallback plays a Mac with a macFUSE that does not work: the
+// drive must come up the normal way, and work.
+func TestMacFUSEFallback(t *testing.T) {
+	fn, files := macFUSEFn, macFUSEFiles
+	t.Cleanup(func() { macFUSEFn, macFUSEFiles, macMount = fn, files, "" })
+	tries := 0
+	macFUSEFn = func(r *homeRule) mountlib.MountFn {
+		return func(v *vfs.VFS, _ string, _ *mountlib.Options) (<-chan error, func() error, string, error) {
+			r.attach(v)
+			tries++
+			return nil, nil, "", errors.New("not allowed")
+		}
+	}
+	macFUSEFiles = []string{filepath.Join(t.TempDir(), "missing")}
+	if MacFUSEInstalled() {
+		t.Error("installed without its files")
+	}
+	macFUSEFiles = []string{t.TempDir()}
+	for _, set := range []string{"", MacNFS, MacFUSE} {
+		tries, macMount = 0, set
+		root := mountLocal(t)
+		want := 0
+		if set == MacFUSE {
+			want = 1
+		}
+		if tries != want || lastMounted.MacFUSE {
+			t.Errorf("setting %q: %d tries, macFUSE %v", set, tries, lastMounted.MacFUSE)
+		}
+		if err := os.WriteFile(filepath.Join(root, "one", "a.txt"), []byte(set), 0o666); err != nil {
+			t.Error(err)
+		}
+		if err := lastMounted.Unmount(); err != nil {
+			t.Error(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(localOne, "a.txt")); err != nil || string(b) != set {
+			t.Errorf("setting %q: stored %q, %v", set, b, err)
+		}
+		lastMounted = nil
 	}
 }
