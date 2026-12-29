@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - if: matrix.target == 'mac'
+        run: brew install --cask macfuse # its headers
       - run: make ${{ matrix.target }} VERSION=${{ github.ref_name }}
       - uses: actions/upload-artifact@v4
         with:

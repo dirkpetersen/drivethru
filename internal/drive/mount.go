@@ -51,8 +51,8 @@ var vfsSettings = map[string]string{
 }
 
 // mountFn returns the mount for this OS, which asks the home rule: WinFsp
-// (cmount) on Windows, rclone's NFS server on macOS (no kernel extension),
-// FUSE on Linux. It is nil in a Windows build without the tag cmount.
+// (cmount) on Windows, rclone's NFS server on macOS (macFUSE, see macfuse.go,
+// comes before it), FUSE on Linux. It is nil in a Windows build without the tag cmount.
 var mountFn func(*homeRule) mountlib.MountFn
 
 var initOnce sync.Once
@@ -96,6 +96,7 @@ type Mounted struct {
 	Services []Service        // the services it shows
 	Failed   map[string]error // by name, the services that could not be opened
 	Left     int              // files still waiting for their upload after Unmount
+	MacFUSE  bool             // it uses macFUSE, not NFS
 }
 
 // Uploads counts the saved files that are not on the servers yet.
@@ -262,6 +263,16 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 	point, err := d.MountPoint()
 	if err != nil {
 		return nil, err
+	}
+	if d.MacMount == MacFUSE && MacFUSEInstalled() {
+		mp := mountlib.NewMountPoint(macFUSEFn(f.home), point, f, &mopt, &vopt)
+		if _, err = mp.Mount(); err == nil {
+			return &Mounted{mp: mp, f: f, Point: point, MacFUSE: true}, nil
+		}
+		rfs.Errorf(nil, "macFUSE does not work, using NFS: %v", err)
+		if point, err = d.MountPoint(); err != nil { // the folder may be gone
+			return nil, err
+		}
 	}
 	for try := 1; ; try++ {
 		mp := mountlib.NewMountPoint(mountFn(f.home), point, f, &mopt, &vopt)

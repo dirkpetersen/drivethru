@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.0.1
+
+**New**
+
+- On a Mac with [macFUSE](how-it-works.md#macfuse), DriveThru offers to use it. Other users of the Mac cannot reach your files then. `--no-mac-fuse` turns this off in an [unattended setup](unattended.md).
+- The documentation explains how DriveThru can be [part of a ransomware strategy](ransomware.md#a-speed-bump-in-a-ransomware-strategy).
+
+**Known limits**
+
+- macFUSE needs its kernel extension; [FSKit is not supported](how-it-works.md#macfuse). This way was not tested on a real Mac yet.
+
 ## v1.0.0
 
 The first production release.

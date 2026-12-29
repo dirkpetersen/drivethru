@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type setup struct {
 	unattended bool
 	service    drive.Service
 	letter     string
+	macMount   string // drive.MacNFS, drive.MacFUSE or "" when not given
 }
 
 // parseSetup reads the options. Without --unattended they are the values the
@@ -47,9 +49,18 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	fs.StringVar(&o.service.Name, "service-name", "", "folder `name` on the drive (default: the first part of the server name)")
 	fs.StringVar(&o.service.Root, "folder", "", "`folder` on the server (default: the home folder)")
 	fs.StringVar(&o.letter, "drive-letter", "", "Windows drive `letter` (default: the first free one counting down from T)")
+	noMacFUSE := fs.Bool("no-mac-fuse", false, "on a Mac, do not use macFUSE when it is installed")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "no-mac-fuse" {
+			o.macMount = drive.MacFUSE
+			if *noMacFUSE {
+				o.macMount = drive.MacNFS
+			}
+		}
+	})
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
@@ -92,6 +103,14 @@ func (o setup) apply(d *drive.Drive, p sshconfig.Paths) error {
 		d.Letter = o.letter
 	} else if d.Letter == "" {
 		d.Letter = drive.FreeLetter()
+	}
+	if runtime.GOOS == "darwin" {
+		switch {
+		case o.macMount != "":
+			d.MacMount = o.macMount
+		case o.unattended && d.MacMount == "": // never ask
+			d.MacMount = drive.MacFUSE
+		}
 	}
 	if o.service.Host == "" {
 		return nil

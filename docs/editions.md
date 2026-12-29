@@ -20,7 +20,7 @@ Everything else is the same.
 Any organization counts, not one in particular. The check runs at every start, before anything is installed.
 
 !!! note
-    The check keeps DriveThru off personal computers in normal use. It is not a security boundary: the source code is public, and anybody can build the standard edition. Control access on the server.
+    The check keeps DriveThru off personal computers in normal use. It is not a security boundary: the source code is public, and anybody can build the standard edition. Control access on the server. See [how DriveThru fits into a ransomware strategy](ransomware.md#a-speed-bump-in-a-ransomware-strategy).
 
 ## User names
 

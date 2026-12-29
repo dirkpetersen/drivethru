@@ -26,6 +26,7 @@ The first line of the menu says the same in words, for example *Uploading 3 file
 | *Your services* | Each has **Open**, **Change…** and **Remove…**, and **Connect again** when it is not connected. |
 | **Add Service…** | Adds a folder on a server, step by step. |
 | **Change drive letter…** | Windows only. |
+| **Use macFUSE** | Only on a Mac with [macFUSE](how-it-works.md#macfuse). Off means NFS. |
 | **Start when I log in** | On by default. |
 | **Quit DriveThru** | Disconnects and quits. |
 | **About DriveThru…** | Version, credits, and [upgrade](install.md#upgrade). |

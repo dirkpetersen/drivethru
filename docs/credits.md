@@ -24,6 +24,16 @@ DriveThru stands on the work of others. Thank you!
 
     <https://github.com/winfsp/winfsp>
 
+-   **macFUSE**
+
+    ---
+
+    Copyright (C) Benjamin Fleischer. Not part of DriveThru.
+
+    Shows the drive on Macs where it is installed.
+
+    <https://macfuse.github.io>
+
 -   **Fyne systray**
 
     ---

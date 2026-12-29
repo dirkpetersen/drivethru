@@ -18,7 +18,8 @@ import (
 
 // Drive is the one drive DriveThru connects.
 type Drive struct {
-	Letter   string    `json:"letter,omitempty"` // Windows drive letter; "" means T
+	Letter   string    `json:"letter,omitempty"`    // Windows drive letter; "" means T
+	MacMount string    `json:"mac_mount,omitempty"` // MacFUSE or MacNFS; "" means the user was not asked yet, and NFS
 	Services []Service `json:"services"`
 }
 
