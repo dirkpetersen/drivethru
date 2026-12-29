@@ -53,7 +53,7 @@
 
     ---
 
-    Runs only on managed computers, signs in as the signed-in user and installs unattended.
+    Runs only on managed computers, uses the user name of your organization and installs unattended.
 
     [:lucide-arrow-right: For IT](editions.md)
 

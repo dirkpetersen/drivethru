@@ -16,7 +16,7 @@ At the first contact DriveThru shows the fingerprint of the server and asks you 
 
 ## Bastion hosts
 
-If a server can only be reached through another one, enter that one as the **bastion (jump) host**, for example `me@bastion.example.edu`. The Enterprise edition always uses your own user name there too.
+If a server can only be reached through another one, enter that one as the **bastion (jump) host**, for example `me@bastion.example.edu`. The Enterprise edition uses the same user name there as on the server.
 
 You type your password once: DriveThru uses it for the bastion host and for the server behind it, if the user name is the same. It is kept in memory only until you are signed in. If the server does not accept it, DriveThru asks for its password. A two-factor request can still come from each of the two.
 

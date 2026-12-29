@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -94,6 +95,16 @@ func agentRuns(ps, folder, program string) bool {
 	for _, p := range strings.Split(ps, "\n") {
 		p = strings.ToLower(strings.TrimSpace(p))
 		if strings.HasPrefix(p, folder) && strings.HasPrefix(p[strings.LastIndex(p, "/")+1:], program) {
+			return true
+		}
+	}
+	return false
+}
+
+// localUser looks for the user ID uid in the text of /etc/passwd (Linux).
+func localUser(passwd string, uid int) bool {
+	for _, l := range strings.Split(passwd, "\n") {
+		if f := strings.Split(l, ":"); len(f) > 2 && f[2] == strconv.Itoa(uid) {
 			return true
 		}
 	}

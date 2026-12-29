@@ -171,10 +171,10 @@ func (a *app) start() {
 	}
 }
 
-// enforceAccount makes the Enterprise edition sign in to every service as
-// the signed-in user, also when the settings say something else.
+// enforceAccount makes the Enterprise edition sign in to every service with
+// the same user name (signInName), also when the settings say something else.
 func enforceAccount(d drive.Drive) (drive.Drive, error) {
-	if !managed.Enterprise {
+	if !managed.Enterprise || signInName(d.Account) == "" { // askAccount asks
 		return d, nil
 	}
 	p, err := sshconfig.DefaultPaths()
@@ -184,7 +184,7 @@ func enforceAccount(d drive.Drive) (drive.Drive, error) {
 	changed := false
 	for _, s := range d.Services {
 		old := s
-		if err := useAccount(&s); err != nil {
+		if err := useAccount(&s, d.Account); err != nil {
 			return d, err
 		}
 		h, _, err := sshconfig.Lookup(p, s.Alias)
@@ -551,7 +551,13 @@ func (a *app) connectAll() (problems []string) {
 	if err := a.ensureWinFsp(); err != nil {
 		return []string{err.Error()}
 	}
-	d, err := a.askMacFUSE(d)
+	d, err := a.askAccount(d)
+	if canceled(err) {
+		return nil
+	}
+	if err == nil {
+		d, err = a.askMacFUSE(d)
+	}
 	if err != nil {
 		return []string{err.Error()}
 	}
@@ -779,6 +785,44 @@ func (a *app) checkLogins() {
 	}
 }
 
+// askAccount asks once for the user name when this computer does not know it,
+// and returns d with it. The caller is between begin and end.
+func (a *app) askAccount(d drive.Drive) (drive.Drive, error) {
+	if !managed.Enterprise || signInName(d.Account) != "" {
+		return d, nil
+	}
+	n, err := askUserName(a.ctx, "")
+	if err != nil {
+		return d, err
+	}
+	d.Account = n
+	if d, err = enforceAccount(d); err != nil {
+		return d, err
+	}
+	a.mu.Lock()
+	a.d = d
+	a.mu.Unlock()
+	return d, drive.Save(d)
+}
+
+// askUserName asks for the name the user has at the organization until there
+// is one.
+func askUserName(ctx context.Context, def string) (string, error) {
+	const question = "Your user name at your organization. You use it to sign in to your servers. It can differ from your user name on this computer:"
+	prompt := question
+	for {
+		n, err := dialog.Ask(ctx, title+" setup", prompt, def, false)
+		if err != nil {
+			return "", err
+		}
+		s := drive.Service{Host: "x", User: account.Clean(n)}
+		if err = s.Clean(); err == nil && s.User != "" {
+			return s.User, nil
+		}
+		prompt = "Type a user name without spaces.\n\n" + question
+	}
+}
+
 // askMacFUSE asks once whether to use an installed macFUSE and returns d with
 // the answer. The caller is between begin and end.
 func (a *app) askMacFUSE(d drive.Drive) (drive.Drive, error) {
@@ -955,9 +999,9 @@ func (a *app) use(d drive.Drive) {
 // addService asks for a new service, one question after the other.
 func (a *app) addService() {
 	a.mu.Lock()
-	letter := a.d.Letter
+	letter, name := a.d.Letter, a.d.Account
 	a.mu.Unlock()
-	s, err := askService(a.ctx, a.first.service)
+	s, err := askService(a.ctx, a.first.service, name)
 	if err == nil && runtime.GOOS == "windows" && letter == "" {
 		letter, err = askLetter(a.ctx, a.first.letter)
 	}
@@ -991,9 +1035,12 @@ func (a *app) editService(old drive.Service) {
 			{"Service name (folder on the drive)", &s.Name},
 			{"Folder on the server, empty for your home folder", &s.Root},
 		}
-		if managed.Enterprise { // always the signed-in user
+		if managed.Enterprise { // one name for all servers
 			s.Jump = drive.BareJump(s.Jump)
-			fields = append(fields[:1], fields[2:]...)
+			fields[1].label = "User name (for all services)"
+			if orgAccount() {
+				fields = append(fields[:1], fields[2:]...)
+			}
 		}
 		var form []dialog.Field
 		for _, f := range fields {
@@ -1007,7 +1054,7 @@ func (a *app) editService(old drive.Service) {
 			for i, f := range fields {
 				*f.value = out[i]
 			}
-			if err = useAccount(&s); err == nil {
+			if err = useAccount(&s, s.User); err == nil {
 				err = s.Clean()
 			}
 		}
@@ -1047,7 +1094,12 @@ func put(d *drive.Drive, old string, s drive.Service) error {
 	if s, err = drive.SetupSSH(p, s, others); err != nil {
 		return err
 	}
-	return d.Put(s.Name, s)
+	if err := d.Put(s.Name, s); err != nil || !managed.Enterprise || orgAccount() {
+		return err
+	}
+	d.Account = s.User // the other services get the name too
+	*d, err = enforceAccount(*d)
+	return err
 }
 
 func (a *app) removeService(s drive.Service) {
@@ -1089,15 +1141,21 @@ func askLetter(ctx context.Context, l string) (string, error) {
 }
 
 // askService asks for each setting in turn; s has the values to start with.
-func askService(ctx context.Context, s drive.Service) (drive.Service, error) {
+// name is the user name given before (Enterprise edition).
+func askService(ctx context.Context, s drive.Service, name string) (drive.Service, error) {
 	ask := func(prompt, def string) (string, error) { return dialog.Ask(ctx, title+" setup", prompt, def, false) }
 	var err error
 	if s.Host, err = ask("SSH server name (for example login.example.edu):", s.Host); err != nil {
 		return s, err
 	}
 	bastion := "me@bastion.example.edu"
-	if managed.Enterprise { // always the signed-in user
+	if managed.Enterprise { // one name for all servers
 		s.Jump, bastion = drive.BareJump(s.Jump), "bastion.example.edu"
+		if name = signInName(name); name == "" {
+			if name, err = askUserName(ctx, s.User); err != nil {
+				return s, err
+			}
+		}
 	} else {
 		if s.User == "" {
 			s.User = account.Name()
@@ -1118,7 +1176,7 @@ func askService(ctx context.Context, s drive.Service) (drive.Service, error) {
 	if s.Root, err = ask("Folder on the server. Leave empty for your home folder (for example /projects/mylab):", s.Root); err != nil {
 		return s, err
 	}
-	if err := useAccount(&s); err != nil {
+	if err := useAccount(&s, name); err != nil {
 		return s, err
 	}
 	return s, s.Clean()
@@ -1163,7 +1221,10 @@ func (p prompter) Ask(ctx context.Context, q sshx.Question) (string, error) {
 		return "", dialog.ErrCanceled
 	}
 	if q.Kind == sshx.AskUsername && managed.Enterprise {
-		if n := account.Name(); n != "" {
+		p.a.mu.Lock()
+		n := p.a.d.Account
+		p.a.mu.Unlock()
+		if n = signInName(n); n != "" {
 			return n, nil
 		}
 	}

@@ -29,7 +29,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 - **Starts when you log in** (on by default, a checkbox in the menu), so your drive is waiting when you sign in.
 - **Office ready.** rclone's full VFS cache keeps the files you open on your disk, so Word, Excel and PowerPoint open, edit and save files like on a local drive.
 - **Ransomware warning.** When files suddenly look encrypted, DriveThru stops all changes to the server and asks you first.
-- **Made for organizations.** Runs on managed computers only, signs in as the signed-in user, installs unattended, and upgrades from its **About** window.
+- **Made for organizations.** Runs on managed computers only, uses the user name of the organization, installs unattended, and upgrades from its **About** window.
 - **A single file.** Download one program; it copies itself to your `.local/bin` folder and starts in the tray.
 
 ## 📋 Requirements
@@ -75,7 +75,7 @@ Choose **About DriveThru…** at the bottom of the menu. It asks GitHub for the 
 
 1. Start DriveThru. It asks for your drive:
    - **SSH server:** `login.cluster.example.edu`
-   - **User name:** your user name on that server (not asked in the Enterprise edition, which uses the name you are signed in with on your computer)
+   - **User name:** your user name on that server (the Enterprise edition asks only when your computer does not know it, for example on a Mac without Platform SSO)
    - **Bastion (jump) host:** only if you must go through one first, for example `me@bastion.example.edu`
    - **Service name:** the name of its folder on the drive (default: the first part of the server name)
    - **Folder:** leave empty for your home folder, or a path such as `/projects/mylab`
@@ -113,7 +113,7 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | Option | Default |
 |---|---|
 | `--ssh-server` | required the first time |
-| `--username` | the signed-in user. The Enterprise edition ignores this option. |
+| `--username` | the signed-in user. In the Enterprise edition it counts only on Macs without Platform SSO and on Linux with a local account; without it, DriveThru asks the user once. |
 | `--bastion-host` | none |
 | `--service-name` | the first part of the server name. A service with the same name is replaced. |
 | `--folder` | your home folder on the server |
@@ -201,7 +201,7 @@ powershell -ExecutionPolicy Bypass -File make.ps1 check
 
 ### Enterprise and standard edition
 
-The default build is the **Enterprise edition**. It installs and runs only on computers that an organization manages, and it always signs in with the user name of the person signed in to the computer. The standard edition installs anywhere and lets you choose the user name:
+The default build is the **Enterprise edition**. It installs and runs only on computers that an organization manages, and it uses one user name for all servers: the name of the account on the computer (Windows, Macs with Platform SSO, Linux domain accounts), or the name the user gives once. The standard edition installs anywhere and lets you choose the user name:
 
 ```bash
 make windows linux ENTERPRISE=false     # dist/drivethru-standard-*

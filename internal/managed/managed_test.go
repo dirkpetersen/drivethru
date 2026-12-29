@@ -105,6 +105,15 @@ func TestAgentRuns(t *testing.T) {
 	}
 }
 
+func TestLocalUser(t *testing.T) {
+	const passwd = "root:x:0:0:root:/root:/bin/bash\njane:x:1000:1000::/home/jane:/bin/bash\n"
+	for uid, want := range map[int]bool{0: true, 1000: true, 100: false, 758201234: false} {
+		if got := localUser(passwd, uid); got != want {
+			t.Errorf("%d: %v", uid, got)
+		}
+	}
+}
+
 // TestThisComputer runs every real rule of this OS. The answers depend on the
 // computer, so they are only logged.
 func TestThisComputer(t *testing.T) {
@@ -112,6 +121,7 @@ func TestThisComputer(t *testing.T) {
 		ok, err := r.ok(context.Background())
 		t.Logf("%s: %v %v", r.name, ok, err)
 	}
+	t.Logf("organization account: %v", OrgAccount(context.Background()))
 	if runtime.GOOS == "darwin" {
 		t.Logf("app-sso: %q", output(context.Background(), "/usr/bin/app-sso", "platform", "-s"))
 	}

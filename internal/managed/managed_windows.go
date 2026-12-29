@@ -27,6 +27,10 @@ var rules = []rule{
 	{"Defender for Endpoint", defenderRuns},
 }
 
+// OrgAccount reports whether the name of the signed-in user is the one the
+// organization gave them. On Windows it always is (owner, 2026-12-29).
+func OrgAccount(context.Context) bool { return true }
+
 func domainJoined(context.Context) (bool, error) {
 	var name *uint16
 	var status uint32

@@ -11,7 +11,75 @@ import (
 	"github.com/dirkpetersen/drivethru/internal/sshconfig"
 )
 
+// setOrgAccount says whether the account of this computer is the organization's.
+func setOrgAccount(t *testing.T, is bool) {
+	old := orgAccount
+	t.Cleanup(func() { orgAccount = old })
+	orgAccount = func() bool { return is }
+}
+
+// TestUserName: the Enterprise edition takes the name of the account on this
+// computer, or, when that is a local one, one name that was typed or given.
+func TestUserName(t *testing.T) {
+	if !managed.Enterprise {
+		t.Skip("standard edition")
+	}
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(k, home)
+	}
+	p, err := sshconfig.DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d drive.Drive
+	add := func(args ...string) {
+		t.Helper()
+		o, err := parseSetup(args, io.Discard)
+		if err == nil {
+			err = o.apply(&d, p)
+		}
+		if err == nil {
+			d, err = enforceAccount(d)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what, account, user string) {
+		t.Helper()
+		if d.Account != account {
+			t.Errorf("%s: saved name %q, want %q", what, d.Account, account)
+		}
+		jump := "gate.example.edu"
+		if user != "" {
+			jump = user + "@" + jump
+		}
+		for _, s := range d.Services {
+			h, _, err := sshconfig.Lookup(p, s.Alias)
+			if s.User != user || s.Jump != jump || h.User != user || err != nil {
+				t.Errorf("%s: %+v, ssh user %q, %v; want %q", what, s, h.User, err, user)
+			}
+		}
+	}
+	setOrgAccount(t, false)
+	add("--ssh-server", "a.example.edu", "--bastion-host", "root@gate.example.edu")
+	check("nothing given", "", "")
+	add("--ssh-server", "b.example.edu", "--bastion-host", "gate.example.edu", "--username", `CORP\jdoe`)
+	check("given", "jdoe", "jdoe")
+	add("--ssh-server", "c.example.edu", "--bastion-host", "gate.example.edu")
+	check("kept", "jdoe", "jdoe")
+	if err := put(&d, "a", drive.Service{Name: "a", Host: "a.example.edu", User: "jane", Jump: "jane@gate.example.edu"}); err != nil {
+		t.Fatal(err)
+	}
+	check("changed in one service", "jane", "jane")
+	setOrgAccount(t, true)
+	add("--ssh-server", "d.example.edu", "--bastion-host", "gate.example.edu", "--username", "other")
+	check("account of the organization", "jane", account.Name())
+}
+
 func TestParseSetup(t *testing.T) {
+	setOrgAccount(t, true)
 	o, err := parseSetup([]string{"--unattended", "--ssh-server", "h.example.edu", "--username=other", "--bastion-host", "root@gate",
 		"--service-name", "lab", "--folder", "/projects/lab", "--drive-letter", "r:"}, io.Discard)
 	if err != nil {

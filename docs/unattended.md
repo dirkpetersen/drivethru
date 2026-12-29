@@ -11,7 +11,7 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | Option | Default |
 |---|---|
 | `--ssh-server` | Required the first time |
-| `--username` | The signed-in user. The Enterprise edition ignores this option. |
+| `--username` | The signed-in user. In the Enterprise edition it counts only [where DriveThru would ask](editions.md#user-names), on some Macs and Linux computers. Without it, DriveThru asks the user once. |
 | `--bastion-host` | None |
 | `--service-name` | The first part of the server name. A service with the same name is replaced. |
 | `--folder` | The home folder on the server |

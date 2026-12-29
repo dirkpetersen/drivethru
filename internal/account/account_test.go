@@ -11,6 +11,7 @@ func TestName(t *testing.T) {
 		want string
 	}{
 		{"jane", none, "jane"},
+		{"jane@example.edu", none, "jane"}, // Linux, sssd with full names
 		{`CORP\JaneD`, upn, "janed"},
 		{`AzureAD\JaneDoe`, upn, "jane.doe"},
 		{`AzureAD\JaneDoe`, none, "janedoe"},
