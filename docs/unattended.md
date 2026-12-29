@@ -17,10 +17,27 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | `--folder` | The home folder on the server |
 | `--drive-letter` | The letter DriveThru already uses, otherwise the first free one counting down from `T` |
 | `--no-mac-fuse` | Off: on a Mac with [macFUSE](how-it-works.md#macfuse), DriveThru uses it. With this option it uses NFS, also when macFUSE is installed later. `--no-mac-fuse=false` turns macFUSE on again. |
+| `--vfs-cache-max-size` | `auto`: half of the free disk space |
+| `--vfs-cache-max-age` | `24h` |
+| `--vfs-cache-min-free-space` | `2G` |
 
 Run it once per service to set up several. A DriveThru that is already running picks up the change within seconds. Without `--ssh-server`, it only installs the new file and keeps the services.
 
 Without `--unattended`, the same options fill in the setup questions.
+
+### Cache
+
+The three cache options have the names and the notation of [rclone](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
+
+```powershell
+drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-max-age 7d --vfs-cache-min-free-space 5G
+```
+
+- `--vfs-cache-max-size` is the largest size of the [cache](cache.md#size-of-the-cache) on the computer. A size replaces the rule of half of the free disk space.
+- `--vfs-cache-max-age` is how long a file stays that nobody uses.
+- `--vfs-cache-min-free-space` is the disk space that the cache leaves free.
+
+A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values are kept until you set them again; `auto` goes back to the default.
 
 ## Deploy it
 

@@ -2,7 +2,7 @@
 
 ![DriveThru: grab your files to go](images/banner.svg){ .banner }
 
-**Folders on your SSH servers, as one ordinary drive.** DriveThru is a small app for Windows, macOS and Linux that lives in the system tray or menu bar. Enter your server once, and your remote folders appear in File Explorer, in Finder or in your file manager.
+**Folders on your SSH servers, as one ordinary drive.** DriveThru is a small app for Windows, macOS and Linux that lives in the system tray or menu bar and uses mature file transfer software such as [RClone](https://rclone.org/). Enter your server once, and your remote folders appear in File Explorer, in Finder or in your file manager.
 
 [Install DriveThru](install.md){ .md-button .md-button--primary }
 [Quick start](quick-start.md){ .md-button }
