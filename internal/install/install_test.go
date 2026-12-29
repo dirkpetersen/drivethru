@@ -2,10 +2,14 @@ package install
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/dirkpetersen/drivethru/internal/icon"
 )
 
 // layout points the package at a temporary home for one OS.
@@ -48,7 +52,7 @@ func TestSelfLinux(t *testing.T) {
 		t.Fatalf("copy not executable: %v", fi.Mode())
 	}
 	d, _ := os.ReadFile(filepath.Join(home, ".local", "share", "applications", "drivethru.desktop"))
-	if !strings.Contains(string(d), `Exec="`+dest+`"`) {
+	if !strings.Contains(string(d), `Exec="`+dest+`"`) || !strings.Contains(string(d), "\nName=DriveThru\n") {
 		t.Fatalf("desktop file: %s", d)
 	}
 	if !strings.Contains(r.Notice(), dest) || !strings.Contains(r.Notice(), "applications menu") {
@@ -74,7 +78,7 @@ func TestSelfTUIAndGoRun(t *testing.T) {
 	home := layout(t, "linux")
 	exe := writeExe(t, filepath.Join(home, "dl", "drivethru-linux-amd64"), "tui")
 	r, err := Self(exe, false, nil)
-	if err != nil || r.Icon != "" || r.Notice() != "drivethru is installed in "+filepath.Join(home, ".local", "bin", "drivethru")+"." {
+	if err != nil || r.Icon != "" || r.Notice() != "DriveThru is installed in "+filepath.Join(home, ".local", "bin", "drivethru")+"." {
 		t.Fatalf("tui: %+v %v %q", r, err, r.Notice())
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local", "share")); err == nil {
@@ -96,6 +100,8 @@ func TestSelfWindows(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "AppData", "Microsoft", "Windows", "Start Menu", "Programs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	programs := filepath.Join(home, "AppData", "Microsoft", "Windows", "Start Menu", "Programs")
+	writeExe(t, filepath.Join(programs, "drivethru.lnk"), "of v1.0.1")
 	exe := writeExe(t, filepath.Join(home, "Downloads", "drivethru-windows-amd64 (1).exe"), "w")
 	r, err := Self(exe, true, nil)
 	if r.Exe != filepath.Join(home, ".local", "bin", "drivethru.exe") {
@@ -103,6 +109,9 @@ func TestSelfWindows(t *testing.T) {
 	}
 	if err != nil || len(calls) != 1 || calls[0] != r.Exe || !strings.Contains(r.Notice(), "Pin to taskbar") {
 		t.Fatalf("%+v %v %v", r, err, calls)
+	}
+	if e, _ := os.ReadDir(programs); len(e) != 1 || e[0].Name() != "DriveThru.lnk" {
+		t.Errorf("Start menu: %v", e)
 	}
 	if r, _ := Self(exe, true, nil); r.Changed || len(calls) != 1 {
 		t.Fatalf("again: %+v %v", r, calls)
@@ -121,7 +130,7 @@ func TestSelfMacBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := Self(exe, true, nil)
-	inst := filepath.Join(home, "Applications", "drivethru.app")
+	inst := filepath.Join(home, "Applications", "DriveThru.app")
 	if err != nil || !r.Changed || r.App != inst {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -180,4 +189,41 @@ func TestSelfOldNameInBinSkipped(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(bin, "drivethru")); string(b) != "new" {
 		t.Fatalf("drivethru replaced: %q", b)
 	}
+}
+
+// On a real Mac this also starts the program through its icon.
+func TestSelfMac(t *testing.T) {
+	home := layout(t, "darwin")
+	started := filepath.Join(home, "started")
+	exe := writeExe(t, filepath.Join(home, "Downloads", "drivethru-macos"), "#!/bin/sh\necho \"$0\" > '"+started+"'\n")
+	r, err := Self(exe, true, icon.PNG(256, icon.Blue))
+	app := filepath.Join(home, "Applications", "DriveThru.app")
+	if err != nil || !r.Changed || r.Icon != app || !strings.Contains(r.Notice(), "Applications folder") {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err := Self(exe, true, icon.PNG(256, icon.Blue)); err != nil || r.Changed {
+		t.Errorf("again: %+v %v", r, err)
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	if out, err := exec.Command("plutil", "-lint", filepath.Join(app, "Contents", "Info.plist")).CombinedOutput(); err != nil {
+		t.Errorf("%s", out)
+	}
+	if out, err := exec.Command("sips", "-g", "pixelWidth", filepath.Join(app, "Contents", "Resources", "DriveThru.icns")).CombinedOutput(); err != nil || !strings.Contains(string(out), "256") {
+		t.Errorf("icon: %s", out)
+	}
+	if out, err := exec.Command("open", app).CombinedOutput(); err != nil {
+		t.Fatalf("open: %v %s", err, out)
+	}
+	for range 100 {
+		if b, _ := os.ReadFile(started); len(b) > 0 {
+			if got := strings.TrimSpace(string(b)); got != r.Exe {
+				t.Errorf("the icon started %s, want %s", got, r.Exe)
+			}
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Error("the icon did not start the program")
 }

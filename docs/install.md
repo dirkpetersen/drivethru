@@ -50,7 +50,7 @@ Get the file for your computer from the [latest release](https://github.com/dirk
     ./drivethru-linux-amd64
     ```
 
-DriveThru copies itself to `.local/bin` in your home folder, adds a menu entry on Windows and Linux, and starts from there. You can then delete the download. It also starts when you log in; you can turn that off in its menu.
+DriveThru copies itself to `.local/bin` in your home folder, adds a **DriveThru** icon, and starts from there. The icon is in the Start menu on Windows, in the applications menu on Linux, and in the *Applications* folder of your home folder on macOS. You can then delete the download. It also starts when you log in; you can turn that off in its menu.
 
 Continue with the [Quick start](quick-start.md).
 
@@ -67,6 +67,6 @@ DriveThru looks for new versions only when you open this window.
 
 1. Wait until the icon is blue, so that everything is uploaded.
 2. Turn off **Start when I log in** in the menu, then choose **Quit DriveThru**.
-3. Delete `drivethru` (`drivethru.exe` on Windows) from `.local/bin`, its menu entry, and the [folders with settings and cache](cache.md#where-things-are).
+3. Delete `drivethru` (`drivethru.exe` on Windows) from `.local/bin`, its icon, and the [folders with settings and cache](cache.md#where-things-are).
 
 Your files on the server are not touched.

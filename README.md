@@ -50,7 +50,7 @@ Download the file for your computer from the [Releases](../../releases) page and
 | Mac | `drivethru-macos` |
 | Linux | `drivethru-linux-amd64` or `drivethru-linux-arm64` |
 
-At first start DriveThru copies itself to `~/.local/bin/drivethru` (`%USERPROFILE%\.local\bin\drivethru.exe` on Windows), adds a Start menu or applications menu entry, and starts from there in the tray. You can delete the downloaded file afterwards. No administrator rights are needed, except to install WinFsp on Windows.
+At first start DriveThru copies itself to `~/.local/bin/drivethru` (`%USERPROFILE%\.local\bin\drivethru.exe` on Windows), adds a **DriveThru** icon (Start menu on Windows, applications menu on Linux, `~/Applications` on macOS), and starts from there in the tray. You can delete the downloaded file afterwards. No administrator rights are needed, except to install WinFsp on Windows.
 
 The release files are the Enterprise edition: they install only on a computer that an organization manages (any organization). For other computers, [build the standard edition](#enterprise-and-standard-edition) yourself.
 
