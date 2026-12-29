@@ -2,10 +2,12 @@ package managed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -19,21 +21,54 @@ var (
 // dsregJoinInfo is the start of DSREG_JOIN_INFO; only joinType is used.
 type dsregJoinInfo struct{ joinType int32 }
 
-// managed: the PC is joined to an Active Directory domain or to Entra ID.
-func managed(context.Context) (bool, error) {
+var rules = []rule{
+	{"joined to an Active Directory domain", domainJoined},
+	{"joined to Entra ID", entraJoined},
+	{"Defender for Endpoint", defenderRuns},
+}
+
+func domainJoined(context.Context) (bool, error) {
 	var name *uint16
 	var status uint32
 	if err := windows.NetGetJoinInformation(nil, &name, &status); err != nil {
 		return false, fmt.Errorf("asking Windows for the domain join state: %w", err)
 	}
 	windows.NetApiBufferFree((*byte)(unsafe.Pointer(name)))
-	if status == windows.NetSetupDomainName {
-		return true, nil
-	}
-	return entraJoined()
+	return status == windows.NetSetupDomainName, nil
 }
 
-func entraJoined() (bool, error) {
+// defenderRuns: Defender for Endpoint runs and is onboarded to an
+// organization. Its service (Sense) is there on most PCs, but does not run.
+func defenderRuns(context.Context) (bool, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows Advanced Threat Protection\Status`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return false, nil // never onboarded
+	}
+	defer k.Close()
+	if v, _, err := k.GetIntegerValue("OnboardingState"); err != nil || v != 1 {
+		return false, nil
+	}
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return false, fmt.Errorf("asking Windows for the state of Defender for Endpoint: %w", err)
+	}
+	defer windows.CloseServiceHandle(m)
+	s, err := windows.OpenService(m, windows.StringToUTF16Ptr("Sense"), windows.SERVICE_QUERY_STATUS)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("asking Windows for the state of Defender for Endpoint: %w", err)
+	}
+	defer windows.CloseServiceHandle(s)
+	var st windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(s, &st); err != nil {
+		return false, fmt.Errorf("asking Windows for the state of Defender for Endpoint: %w", err)
+	}
+	return st.CurrentState == windows.SERVICE_RUNNING, nil
+}
+
+func entraJoined(context.Context) (bool, error) {
 	if err := getAadJoinInfo.Find(); err != nil {
 		return false, fmt.Errorf("%s: %w", errNoAadJoinInfo, err)
 	}

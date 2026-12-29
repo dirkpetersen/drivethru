@@ -56,6 +56,8 @@ jobs:
       - name: Install macFUSE (its headers, and to test DriveThru where it is installed)
         run: brew install --cask macfuse
       - run: go vet ./... && go vet -tags cmount ./... && go test -tags cmount ./internal/... && go test -tags cmount -run 'Setup|MacFUSE' ./cmd/drivethru
+      - name: Signs of a managed Mac (there are none here)
+        run: go test -count=1 -v -run 'ThisComputer' ./internal/managed
       - run: make mac
       - name: Every dialog opens
         run: go test -count=1 -run TestDialogsOpen -v ./internal/dialog

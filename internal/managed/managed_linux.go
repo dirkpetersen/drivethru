@@ -9,10 +9,17 @@ import (
 	"strings"
 )
 
-// managed: the computer is joined to a domain (Active Directory, FreeIPA)
+var rules = []rule{
+	{"joined to a domain", domainJoined},
+	{"Defender for Endpoint", func(ctx context.Context) (bool, error) {
+		return defenderOrg(output(ctx, "/opt/microsoft/mdatp/sbin/wdavdaemonclient", "health", "--field", "org_id")), nil
+	}},
+}
+
+// domainJoined: the computer is joined to a domain (Active Directory, FreeIPA)
 // through realmd. The fixed paths keep a program in the user's PATH from
 // answering instead.
-func managed(ctx context.Context) (bool, error) {
+func domainJoined(ctx context.Context) (bool, error) {
 	for _, p := range []string{"/usr/sbin/realm", "/usr/bin/realm"} {
 		out, err := exec.CommandContext(ctx, p, "list", "--name-only").Output()
 		if errors.Is(err, fs.ErrNotExist) {

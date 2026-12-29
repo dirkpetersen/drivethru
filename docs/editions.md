@@ -13,9 +13,11 @@ Everything else is the same.
 
 | System | Managed means |
 |---|---|
-| Windows | Joined to an Active Directory domain or to Entra ID. A personal PC with only a work account added does not count. |
-| macOS | Enrolled in mobile device management (MDM), for example Jamf or Intune. See [how to check a Mac](deploy-macs.md#before-you-start). |
-| Linux | Joined to a domain with `realmd` |
+| Windows | Joined to an Active Directory domain or to Entra ID, or Microsoft Defender for Endpoint is running. A personal PC with only a work account added does not count. |
+| macOS | Enrolled in mobile device management (MDM), Apple's Platform SSO is configured, or Jamf, Intune or Microsoft Defender for Endpoint is running. See [how to check a Mac](deploy-macs.md#before-you-start). |
+| Linux | Joined to a domain with `realmd`, or Microsoft Defender for Endpoint is running |
+
+One of these is enough. Defender for Endpoint counts only when it is connected ("onboarded") to an organization, not the Defender that is part of Windows or the one for home users.
 
 Any organization counts, not one in particular. The check runs at every start, before anything is installed.
 
@@ -24,7 +26,7 @@ Any organization counts, not one in particular. The check runs at every start, b
 
 ## User names
 
-The Enterprise edition signs in with the short name of the signed-in user, without the domain: `CORP\jdoe` becomes `jdoe`. On computers with only Entra ID it is the part of the sign-in name before the `@`. User names in saved settings are corrected, and `--username` is ignored.
+The Enterprise edition signs in with the short name of the signed-in user, without the domain: `CORP\jdoe` becomes `jdoe`. On a computer that is not joined to a domain or to Entra ID, this is the name of the local account, so it must be the same as on the server. On computers with only Entra ID it is the part of the sign-in name before the `@`. User names in saved settings are corrected, and `--username` is ignored.
 
 ## Build the standard edition
 

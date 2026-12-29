@@ -211,7 +211,13 @@ make windows linux ENTERPRISE=false     # dist/drivethru-standard-*
 powershell -ExecutionPolicy Bypass -File make.ps1 windows -Enterprise false
 ```
 
-A computer counts as managed when it is joined to an Active Directory domain or to Entra ID (Windows), enrolled in device management (macOS), or joined to a domain with `realmd` (Linux). A personal Windows PC with only a work account added does not count. Any organization counts, not one in particular.
+A computer counts as managed when one of these is true:
+
+- **Windows:** it is joined to an Active Directory domain or to Entra ID, or Microsoft Defender for Endpoint is running
+- **macOS:** it is enrolled in device management (MDM), Apple's Platform SSO is configured, or Jamf, Intune or Microsoft Defender for Endpoint is running
+- **Linux:** it is joined to a domain with `realmd`, or Microsoft Defender for Endpoint is running
+
+A personal Windows PC with only a work account added does not count. Any organization counts, not one in particular.
 
 ### Uploads to the home directory
 

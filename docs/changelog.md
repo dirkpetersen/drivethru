@@ -1,5 +1,11 @@
 # Release notes
 
+## Next version
+
+**New**
+
+- More computers count as [managed](editions.md#what-counts-as-managed): those where Microsoft Defender for Endpoint is running, and Macs with Platform SSO, Jamf or Intune.
+
 ## v1.1.0
 
 **New**

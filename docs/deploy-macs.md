@@ -4,7 +4,7 @@ You can install DriveThru on many Macs with Jamf Pro, Microsoft Intune or anothe
 
 ## Before you start
 
-**The Mac must be managed.** The downloads are the Enterprise edition, which refuses to run on a personal Mac. Managed means enrolled in mobile device management (MDM), the system an organization uses to manage its computers remotely. Jamf and Intune are such systems, so a Mac enrolled in one of them qualifies, and DriveThru needs no other setup for this. To check a Mac, run this in Terminal:
+**The Mac must be managed.** The downloads are the Enterprise edition, which refuses to run on a personal Mac. Managed means enrolled in mobile device management (MDM), the system an organization uses to manage its computers remotely. Jamf and Intune are such systems, so a Mac enrolled in one of them qualifies, and DriveThru needs no other setup for this. Apple's Platform SSO and Microsoft Defender for Endpoint count too ([all rules](editions.md#what-counts-as-managed)). To check the enrollment of a Mac, run this in Terminal:
 
 ```bash
 profiles status -type enrollment
@@ -95,4 +95,4 @@ DriveThru is a single program file, not an installer package or an app. So it ca
 
 - **Updates:** Users can update in [About DriveThru…](install.md#upgrade). Or run the script again with the new version. A DriveThru that is running stays at the old version until the user quits it or logs in again.
 - **Exit code:** `0` is success. With `1`, the output of the script has the reason, and so does the [log](cache.md#where-things-are) of the user if DriveThru itself failed.
-- **"This is the Enterprise edition…":** the Mac is not enrolled in MDM.
+- **"This is the Enterprise edition…":** DriveThru found [no sign](editions.md#what-counts-as-managed) that the Mac is managed.
