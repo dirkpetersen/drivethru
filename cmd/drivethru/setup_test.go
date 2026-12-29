@@ -27,7 +27,7 @@ func TestParseSetup(t *testing.T) {
 	if o, err := parseSetup([]string{"--ssh-server", "h.example.edu"}, io.Discard); err != nil || o.service.Name != "h" || o.service.User != account.Name() {
 		t.Errorf("defaults: %+v %v", o, err)
 	}
-	for _, bad := range [][]string{{"--username", "x"}, {"--nope"}, {"extra"}, {"--ssh-server", "a b"}, {"--drive-letter", "C"}} {
+	for _, bad := range [][]string{{"--username", "x"}, {"--nope"}, {"extra"}, {"--ssh-server", "a b"}, {"--drive-letter", "C"}, {"--vfs-cache-max-size", "10"}, {"--vfs-cache-max-age", "soon"}} {
 		if _, err := parseSetup(bad, io.Discard); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -87,6 +87,29 @@ func TestNoMacFUSE(t *testing.T) {
 		}
 		if d.MacMount != want {
 			t.Errorf("%q after %q: %q, want %q", c.args, c.before, d.MacMount, want)
+		}
+	}
+}
+
+func TestCacheOptions(t *testing.T) {
+	d := drive.Drive{}
+	for _, c := range []struct {
+		args []string
+		want drive.CacheLimits
+	}{
+		{[]string{"--unattended", "--vfs-cache-max-size", "20G", "--vfs-cache-max-age", "7d", "--vfs-cache-min-free-space", "5G"}, drive.CacheLimits{MaxSize: "20G", MaxAge: "7d", MinFree: "5G"}},
+		{[]string{"--unattended"}, drive.CacheLimits{MaxSize: "20G", MaxAge: "7d", MinFree: "5G"}},
+		{[]string{"--unattended", "--vfs-cache-max-size", "auto"}, drive.CacheLimits{MaxAge: "7d", MinFree: "5G"}},
+	} {
+		o, err := parseSetup(c.args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := o.apply(&d, sshconfig.Paths{SSHDir: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		if d.Cache != c.want {
+			t.Errorf("%q: %+v", c.args, d.Cache)
 		}
 	}
 }

@@ -281,3 +281,85 @@ func TestMacFUSEFallback(t *testing.T) {
 		lastMounted = nil
 	}
 }
+
+// TestDisconnectWhileOpen: files that are only being read, as Explorer does,
+// must not hold up disconnecting. Files open for editing are reported, and
+// what was written to them is not lost.
+func TestDisconnectWhileOpen(t *testing.T) {
+	root := mountLocal(t)
+	m := lastMounted
+	dir := filepath.Join(root, "one")
+	for _, n := range []string{"read.txt", "edit.docx"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("one"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for end := time.Now().Add(30 * time.Second); uploads(m.mp.VFS, m.f) != (Uploads{}) || len(m.Editing()) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("still busy: %+v %q", uploads(m.mp.VFS, m.f), m.Editing())
+		}
+	}
+	edit, err := os.OpenFile(filepath.Join(dir, "edit.docx"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.Create(filepath.Join(dir, "~$edit.docx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Editing(); len(got) != 1 || got[0] != "one/edit.docx" {
+		t.Errorf("open for editing: %q", got)
+	}
+	lock.Close()
+	edit.Close()
+	read, err := os.Open(filepath.Join(dir, "read.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	if _, err := read.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "last.txt"), []byte("last"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	err = m.Unmount()
+	lastMounted = nil
+	if d := time.Since(start); err != nil || d > 25*time.Second {
+		t.Errorf("disconnected after %v: %v", d, err)
+	} else {
+		t.Logf("disconnected after %v", d)
+	}
+	if b, err := os.ReadFile(filepath.Join(localOne, "last.txt")); err != nil || string(b) != "last" || m.Left != 0 {
+		t.Errorf("saved just before: %q, %v, %d left", b, err, m.Left)
+	}
+}
+
+// TestUploadProgress checks that rclone's lists still have what the tooltip
+// needs.
+func TestUploadProgress(t *testing.T) {
+	root := mountLocal(t)
+	m := lastMounted
+	if err := os.WriteFile(filepath.Join(root, "one", "big.bin"), make([]byte, 700<<20), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	between, speed := 0, 0.0
+	for end := time.Now().Add(90 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		u := m.Uploads()
+		if u == (Uploads{}) && len(m.Editing()) == 0 {
+			break
+		}
+		if u.Active > 0 && u.Percent > 0 && u.Percent < 100 {
+			between++
+		}
+		speed = max(speed, u.Speed)
+		if time.Now().After(end) {
+			t.Fatalf("still uploading: %+v", u)
+		}
+	}
+	t.Logf("%d times between 0 and 100%%, up to %.0f MiB/s", between, speed/(1<<20))
+	if between == 0 || m.f.sent.Load() < 700<<20 {
+		t.Errorf("no progress seen; %d bytes counted", m.f.sent.Load())
+	}
+}

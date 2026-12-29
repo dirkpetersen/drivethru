@@ -89,7 +89,7 @@ The color of the icon shows what happens with your files; the first line of the 
 | Red | A problem: an upload failed (DriveThru tries again), a service or the drive is not connected, or the ransomware warning stopped all changes |
 | Gray | Not connected |
 
-Wait for blue before you shut down the computer or open a file you just saved on another one.
+On Windows and macOS, point at the green icon to see the progress and the speed, for example *50%, 12.3 MiB/s*. Wait for blue before you shut down the computer or open a file you just saved on another one.
 
 When the server sends a two-factor request, DriveThru shows a small window that says so, until you approve it on your phone.
 
@@ -107,6 +107,9 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | `--service-name` | the first part of the server name. A service with the same name is replaced. |
 | `--folder` | your home folder on the server |
 | `--drive-letter` | the letter already in use by DriveThru, else the first free one counting down from `T` |
+| `--vfs-cache-max-size` | `auto`: half of the free disk space. Or a size such as `20G`. |
+| `--vfs-cache-max-age` | `24h` |
+| `--vfs-cache-min-free-space` | `2G` |
 | `--no-mac-fuse` | off: on a Mac, macFUSE is used when it is installed. With this option DriveThru uses NFS. |
 
 It installs DriveThru, saves the service and starts the tray without showing any window. A DriveThru that is already running picks up the change within seconds. Run it as the user who will use the drive, not as SYSTEM. Signing in to the server can still ask for a password or a two-factor approval.
@@ -144,7 +147,7 @@ From the rclone [mount](https://rclone.org/commands/rclone_mount/) and VFS docum
 |---|---|---|
 | `vfs-cache-mode` | `full` | Office opens files for read and write, seeks, and saves through a temp file and a rename. Files you read stay on disk, so the next open is local. |
 | `vfs-cache-max-age` | `24h` | Files you used today stay cached. |
-| `vfs-cache-max-size` | `10Gi` | Upper limit for the cache. |
+| `vfs-cache-max-size` | half of the free disk space | Upper limit for the cache, set at each connect. Space the cache already uses counts as free. |
 | `vfs-cache-min-free-space` | `2Gi` | Never fill your disk. |
 | `vfs-write-back` | `5s` | Saves go to the server 5 seconds after the file is closed. On disconnect DriveThru waits up to a minute for them. |
 | `dir-cache-time` | `1m` | New files on the server show up within a minute. |

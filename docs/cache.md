@@ -10,6 +10,14 @@ DriveThru keeps the files you open in a cache on your computer. That makes them 
 - DriveThru does not merge edits. If two people change the same file at the same time, the last save wins.
 - The cache holds ordinary copies of your files. DriveThru does not encrypt them, so use disk encryption (BitLocker, FileVault, LUKS) on laptops.
 
+## Size of the cache
+
+Each time DriveThru connects, it sets the largest size of the cache to **half of the free disk space**. Space that the cache already uses counts as free. The limit is at least 1 GiB. Nothing is reserved: the cache grows as you open files.
+
+A file is removed from the cache when nobody used it for 24 hours, and earlier when the cache is too large or less than 2 GiB of the disk is free. The oldest go first. Open files and files that wait for their upload are never removed, so the cache can be larger than its limit for a while.
+
+An [unattended setup](unattended.md#cache) can set these three limits.
+
 ## Where things are
 
 | What | Windows | macOS | Linux |
@@ -53,7 +61,7 @@ DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vf
 | `vfs-write-back` | `5s` | Saves go to the server 5 seconds after the file is closed. |
 | `vfs-read-ahead` | `16Mi` | Reads ahead when a file is read in order. |
 | `vfs-cache-max-age` | `24h` | Files you used today stay cached. |
-| `vfs-cache-max-size` | `10Gi` | Older files are removed first, never files that wait for their upload. |
+| `vfs-cache-max-size` | half of the free disk space | See [Size of the cache](#size-of-the-cache). |
 | `vfs-cache-min-free-space` | `2Gi` | Keeps your disk from filling up. |
 | `dir-cache-time` | `1m` | New files on the server show up within a minute. |
 | `vfs-fast-fingerprint` | on | Compares size and time. SFTP checksums would read the whole file. |

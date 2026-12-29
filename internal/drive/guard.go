@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	rfs "github.com/rclone/rclone/fs"
@@ -169,6 +170,8 @@ type guardedFs struct {
 	closed   chan struct{} // closed when the drive is disconnected
 	home     *homeRule     // nil without one
 	homes    map[string]*serverHome
+	open     openFiles
+	sent     atomic.Int64 // bytes uploaded so far
 	once     sync.Once
 }
 
@@ -323,7 +326,7 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 	if err != nil {
 		return nil, err
 	}
-	o, err := f.Fs.Put(ctx, in, src, options...)
+	o, err := f.Fs.Put(ctx, counter{in, &f.sent}, src, options...)
 	return f.object(o), err
 }
 
@@ -378,7 +381,7 @@ func (o *guardedObject) Update(ctx context.Context, in io.Reader, src rfs.Object
 	if err != nil {
 		return err
 	}
-	return o.Object.Update(ctx, in, src, options...)
+	return o.Object.Update(ctx, counter{in, &o.f.sent}, src, options...)
 }
 
 func (o *guardedObject) Remove(ctx context.Context) error {

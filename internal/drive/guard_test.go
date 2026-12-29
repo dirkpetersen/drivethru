@@ -18,6 +18,20 @@ import (
 	"github.com/rclone/rclone/vfs/vfscommon"
 )
 
+// TestMain keeps the tests away from the user's own cache.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "drivethru-test-")
+	if err != nil {
+		panic(err)
+	}
+	for _, k := range []string{"LocalAppData", "XDG_CACHE_HOME", "HOME"} {
+		os.Setenv(k, dir)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 func random(n int) []byte {
 	b := make([]byte, n)
 	rand.Read(b)

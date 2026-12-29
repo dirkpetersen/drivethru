@@ -1,5 +1,18 @@
 # Release notes
 
+## Next version
+
+**New**
+
+- Point at the green icon to see the progress and the speed of uploads, for example *50%, 12.3 MiB/s* (Windows and macOS).
+- The [cache](cache.md#size-of-the-cache) may use half of the free disk space, instead of always 10 GiB. `--vfs-cache-max-size`, `--vfs-cache-max-age` and `--vfs-cache-min-free-space` set its limits in an [unattended setup](unattended.md#cache).
+- DriveThru warns before it disconnects while a file is [open for editing](using.md#files-that-are-still-open) (Windows, and Macs with macFUSE).
+
+**Fixed**
+
+- Disconnecting took a minute when File Explorer or another program was reading files on the drive.
+- While disconnecting, the menu says how many files are still being uploaded.
+
 ## v1.0.1
 
 **New**
