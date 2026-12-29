@@ -8,8 +8,9 @@ import (
 
 // Values of Drive.MacMount.
 const (
-	MacFUSE = "macfuse" // use macFUSE when it is installed and works, else NFS
-	MacNFS  = "nfs"     // never use macFUSE
+	MacFUSE  = "macfuse" // use the kernel extension of macFUSE when it works, else NFS
+	MacFSKit = "fskit"   // use macFUSE through Apple's FSKit when it works, else NFS
+	MacNFS   = "nfs"     // never use macFUSE
 )
 
 // macFUSELib is the library of macFUSE 4 and later.
@@ -19,8 +20,9 @@ const macFUSELib = "/usr/local/lib/libfuse.2.dylib"
 // user has allowed its kernel extension shows only when it is used.
 var macFUSEFiles = []string{macFUSELib, "/Library/Filesystems/macfuse.fs"}
 
-// macFUSEFn mounts with macFUSE. It is nil in builds that cannot.
-var macFUSEFn func(*homeRule) mountlib.MountFn
+// macFUSEFn mounts with macFUSE, through FSKit or with the kernel extension.
+// It is nil in builds that cannot.
+var macFUSEFn func(r *homeRule, fskit bool) mountlib.MountFn
 
 // MacFUSEInstalled reports whether this Mac has macFUSE and this build of
 // DriveThru can use it.

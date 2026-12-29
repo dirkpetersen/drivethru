@@ -99,6 +99,7 @@ type Mounted struct {
 	Failed   map[string]error // by name, the services that could not be opened
 	Left     int              // files still waiting for their upload after Unmount
 	MacFUSE  bool             // it uses macFUSE, not NFS
+	FSKit    bool             // macFUSE works through FSKit
 
 	progress progress
 }
@@ -287,10 +288,10 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.MacMount == MacFUSE && MacFUSEInstalled() {
-		mp := mountlib.NewMountPoint(macFUSEFn(f.home), point, f, &mopt, &vopt)
+	if fskit := d.MacMount == MacFSKit; (fskit || d.MacMount == MacFUSE) && MacFUSEInstalled() {
+		mp := mountlib.NewMountPoint(macFUSEFn(f.home, fskit), point, f, &mopt, &vopt)
 		if _, err = mp.Mount(); err == nil {
-			return &Mounted{mp: mp, f: f, Point: point, MacFUSE: true}, nil
+			return &Mounted{mp: mp, f: f, Point: point, MacFUSE: true, FSKit: fskit}, nil
 		}
 		rfs.Errorf(nil, "macFUSE does not work, using NFS: %v", err)
 		if point, err = d.MountPoint(); err != nil { // the folder may be gone

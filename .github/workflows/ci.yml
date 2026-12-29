@@ -96,3 +96,16 @@ jobs:
         env:
           TMPDIR: /tmp
           DRIVETHRU_MAC_MOUNT: macfuse
+      - name: FSKit (trial)
+        run: |
+          sw_vers
+          plutil -extract CFBundleShortVersionString raw -o - /Library/Filesystems/macfuse.fs/Contents/Info.plist
+          pluginkit -m -v -p com.apple.fskit.fsmodule || true
+          ls /Library/Filesystems/macfuse.fs/Contents /Library/Filesystems/macfuse.fs/Contents/Resources || true
+          kmutil showloaded 2>/dev/null | grep -i fuse || echo "no fuse kernel extension loaded"
+          make live TARGET=$USER@localhost || true
+          mount
+          log show --last 3m --style compact --predicate 'eventMessage CONTAINS[c] "macfuse" OR process CONTAINS[c] "fskit"' | tail -40 || true
+        env:
+          TMPDIR: /tmp
+          DRIVETHRU_MAC_MOUNT: fskit

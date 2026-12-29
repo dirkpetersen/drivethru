@@ -247,7 +247,7 @@ func TestMacFUSEFallback(t *testing.T) {
 	fn, files := macFUSEFn, macFUSEFiles
 	t.Cleanup(func() { macFUSEFn, macFUSEFiles, macMount = fn, files, "" })
 	tries := 0
-	macFUSEFn = func(r *homeRule) mountlib.MountFn {
+	macFUSEFn = func(r *homeRule, _ bool) mountlib.MountFn {
 		return func(v *vfs.VFS, _ string, _ *mountlib.Options) (<-chan error, func() error, string, error) {
 			r.attach(v)
 			tries++

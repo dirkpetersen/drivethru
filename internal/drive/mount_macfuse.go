@@ -22,10 +22,9 @@ func init() { macFUSEFn = macFUSEMount }
 // be loaded first; when it is not allowed, the mount may never come.
 const macFUSEWait = 30 * time.Second
 
-// macFUSEMount mounts with the kernel extension of an installed macFUSE. Its
-// other backend, FSKit, is not used: up to macFUSE 5.5 it can fail to read
-// files whose size changed on the server.
-func macFUSEMount(r *homeRule) mountlib.MountFn {
+// macFUSEMount mounts with an installed macFUSE: with its kernel extension, or
+// through Apple's FSKit, which the user must have chosen.
+func macFUSEMount(r *homeRule, fskit bool) mountlib.MountFn {
 	return func(v *vfs.VFS, point string, opt *mountlib.Options) (<-chan error, func() error, string, error) {
 		// Else cgofuse would also take OSXFUSE or FUSE-T, which uses NFS.
 		if err := os.Setenv("CGOFUSE_LIBFUSE_PATH", macFUSELib); err != nil {
@@ -43,6 +42,9 @@ func macFUSEMount(r *homeRule) mountlib.MountFn {
 		}
 		if opt.NoAppleDouble {
 			args = append(args, "-o", "noappledouble")
+		}
+		if fskit {
+			args = append(args, "-o", "backend=fskit")
 		}
 		f, host := newHost(r, v, opt)
 		ended := serve(host, point, args, opt)
@@ -83,7 +85,7 @@ func macFUSEMount(r *homeRule) mountlib.MountFn {
 			return nil, nil, "", err
 		}
 		rfs.Logf(nil, "the drive uses macFUSE (file system type %q)", kind)
-		if strings.Contains(strings.ToLower(kind), "fskit") || strings.HasPrefix(kind, "macfuse-") {
+		if !fskit && (strings.Contains(strings.ToLower(kind), "fskit") || strings.HasPrefix(kind, "macfuse-")) {
 			unmount()
 			return nil, nil, "", fmt.Errorf("macFUSE did not use its kernel extension but %q", kind)
 		}
