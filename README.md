@@ -54,7 +54,18 @@ At first start DriveThru copies itself to `~/.local/bin/drivethru` (`%USERPROFIL
 
 The release files are the Enterprise edition: they install only on a computer that an organization manages (any organization). For other computers, [build the standard edition](#enterprise-and-standard-edition) yourself.
 
-The release files are not yet code-signed. On Windows, SmartScreen may ask you to confirm ("More info", then "Run anyway"). On macOS, right-click the file and choose **Open** the first time, or run `xattr -d com.apple.quarantine drivethru-macos`.
+The release files are not yet code-signed. On Windows, SmartScreen may ask you to confirm ("More info", then "Run anyway").
+
+**On a Mac**, do not double-click the download: macOS would say that it cannot check the developer. Open Terminal, then copy and paste these 4 lines:
+
+```bash
+cd ~/Downloads
+xattr -d com.apple.quarantine drivethru-macos
+chmod +x drivethru-macos
+./drivethru-macos
+```
+
+If the second line says `No such xattr`, all is well.
 
 ### Upgrading
 

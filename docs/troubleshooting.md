@@ -31,6 +31,10 @@ The folder is in your home directory on the server. See [Your home directory](ca
 
 The downloads are the Enterprise edition. See [Editions](editions.md).
 
+## A Mac says that it cannot check the developer
+
+DriveThru is not signed by Apple yet. Install it with the [4 lines for Terminal](install.md#run-it).
+
 ## Windows asks for an administrator
 
 Only WinFsp needs this, once. Become an administrator first, then choose **Connect** again. DriveThru itself never needs administrator rights.

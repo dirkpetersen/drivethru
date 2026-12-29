@@ -31,6 +31,8 @@ Get the file for your computer from the [latest release](https://github.com/dirk
 
     Needs macOS 12 or later, and no other software. For many Macs, see [Deploy on Macs](deploy-macs.md). If [macFUSE](how-it-works.md#macfuse) is installed, DriveThru can use it.
 
+    Do not double-click the download: macOS would say that it cannot check the developer. Instead, open **Terminal** (in *Applications*, *Utilities*), copy these 4 lines, paste them there and press Return:
+
     ```bash
     cd ~/Downloads
     xattr -d com.apple.quarantine drivethru-macos
@@ -38,7 +40,9 @@ Get the file for your computer from the [latest release](https://github.com/dirk
     ./drivethru-macos
     ```
 
-    The `xattr` line is needed because the file is not signed by Apple yet: macOS blocks such files when they come from a browser.
+    The second line is needed because the file is not signed by Apple yet: macOS blocks such files when they come from a browser. If it says `No such xattr`, the block is already gone and all is well.
+
+    If macOS still blocks DriveThru, your organization probably allows only signed programs. Ask your IT department to allow it or to [install it for you](deploy-macs.md).
 
     !!! warning "Shared Macs"
         Without macFUSE, other users who are logged in to the same Mac could reach your files while the drive is connected. See [Shared Macs](how-it-works.md#shared-macs).
