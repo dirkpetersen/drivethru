@@ -18,6 +18,8 @@ At the first contact DriveThru shows the fingerprint of the server and asks you 
 
 If a server can only be reached through another one, enter that one as the **bastion (jump) host**, for example `me@bastion.example.edu`. The Enterprise edition always uses your own user name there too.
 
+You type your password once: DriveThru uses it for the bastion host and for the server behind it, if the user name is the same. It is kept in memory only until you are signed in. If the server does not accept it, DriveThru asks for its password. A two-factor request can still come from each of the two.
+
 ## Your SSH config
 
 DriveThru writes its entries to `~/.ssh/config.d/drivethru` and includes that file from `~/.ssh/config`, after making a backup. So `ssh drivethru-<service>` works in a terminal too.
