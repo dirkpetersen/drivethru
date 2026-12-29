@@ -254,7 +254,7 @@ func TestLiveHome(t *testing.T) {
 	if err := l.m.Unmount(); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.remote("cd " + l.root + " && cat Report.docx && ls && ls out"); got != "two\nReport.docx\nout\nnew.txt\n" {
+	if got := l.remote("cd " + l.root + " && cat Report.docx && LC_ALL=C ls && ls out"); got != "two\nReport.docx\nout\nnew.txt\n" {
 		t.Errorf("on the server: %q", got)
 	}
 }
