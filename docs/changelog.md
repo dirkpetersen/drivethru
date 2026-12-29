@@ -6,6 +6,7 @@
 
 - More computers count as [managed](editions.md#what-counts-as-managed): those where Microsoft Defender for Endpoint is running, and Macs with Platform SSO, Jamf or Intune.
 - On Macs without Platform SSO, and on Linux with a local account, DriveThru asks once for your [user name at your organization](editions.md#user-names). Before, it always used the name of your account on the computer. After the upgrade it asks at the first connection.
+- On a Mac where the kernel extension of macFUSE does not work, DriveThru asks whether to use [FSKit](how-it-works.md#macfuse), which may not be mature yet, or NFS. It also asks to upgrade a macFUSE older than 5.5.0.
 
 ## v1.1.0
 

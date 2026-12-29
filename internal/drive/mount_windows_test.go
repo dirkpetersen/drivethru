@@ -247,7 +247,10 @@ func TestMacFUSEFallback(t *testing.T) {
 	fn, files := macFUSEFn, macFUSEFiles
 	t.Cleanup(func() { macFUSEFn, macFUSEFiles, macMount = fn, files, "" })
 	tries := 0
-	macFUSEFn = func(r *homeRule, _ bool) mountlib.MountFn {
+	macFUSEFn = func(r *homeRule, fskit bool) mountlib.MountFn {
+		if fskit != (macMount == MacFSKit) {
+			t.Errorf("setting %q: FSKit %v", macMount, fskit)
+		}
 		return func(v *vfs.VFS, _ string, _ *mountlib.Options) (<-chan error, func() error, string, error) {
 			r.attach(v)
 			tries++
@@ -259,11 +262,11 @@ func TestMacFUSEFallback(t *testing.T) {
 		t.Error("installed without its files")
 	}
 	macFUSEFiles = []string{t.TempDir()}
-	for _, set := range []string{"", MacNFS, MacFUSE} {
+	for _, set := range []string{"", MacNFS, MacFUSE, MacFSKit} {
 		tries, macMount = 0, set
 		root := mountLocal(t)
 		want := 0
-		if set == MacFUSE {
+		if set == MacFUSE || set == MacFSKit {
 			want = 1
 		}
 		if tries != want || lastMounted.MacFUSE {

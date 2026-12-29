@@ -43,8 +43,9 @@ type app struct {
 	uploads drive.Uploads   // of m or closing
 	left    int             // files that wait for their upload until the next connect
 
-	first     setup // command line options for a service to add
-	macAsked  bool  // the user just chose macFUSE; guarded by busy
+	first     setup      // command line options for a service to add
+	fskitMu   sync.Mutex // the question about FSKit is on screen
+	macAsked  bool       // the user just chose macFUSE; guarded by busy
 	guard     *drive.Guard
 	aboutOpen sync.Mutex // held while About is on screen
 	restart   string     // the upgraded program to start after quitting; guarded by mu
@@ -465,7 +466,10 @@ func (a *app) buildMenu(always bool) {
 		onClick(systray.AddMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
 	}
 	if macFUSE {
-		text, use := "Use macFUSE", macMount == drive.MacFUSE
+		text, use := "Use macFUSE", macMount == drive.MacFUSE || macMount == drive.MacFSKit
+		if macMount == drive.MacFSKit {
+			text += " with FSKit"
+		}
 		if use && !macWorks {
 			text += " (does not work, using NFS)"
 		}
@@ -595,11 +599,16 @@ func (a *app) connectAll() (problems []string) {
 	a.mu.Lock()
 	a.m, a.lost, a.left = m, map[string]bool{}, 0
 	a.mu.Unlock()
-	if a.macAsked {
-		a.macAsked = false
-		if !m.MacFUSE {
-			go dialog.Info(a.ctx, title, macFUSEText)
-		}
+	asked := a.macAsked
+	a.macAsked = false
+	switch {
+	case m.MacFUSE:
+	case d.MacMount == drive.MacFUSE && drive.FSKitAvailable():
+		go a.askFSKit() // the drive works through NFS meanwhile
+	case asked && d.MacMount == drive.MacFSKit:
+		go dialog.Info(a.ctx, title, fskitText)
+	case asked:
+		go dialog.Info(a.ctx, title, macFUSEText)
 	}
 	go func() {
 		err := <-m.Errors()
@@ -831,7 +840,7 @@ func (a *app) askMacFUSE(d drive.Drive) (drive.Drive, error) {
 	}
 	d.MacMount = drive.MacNFS
 	if dialog.Confirm(a.ctx, title, "macFUSE is installed on this Mac. Use it to show the drive? This is recommended: other users of this Mac cannot reach your files then.\n\n"+
-		"If you choose No, DriveThru uses the NFS client of macOS. You can change this later in the menu.") {
+		"If you choose No, DriveThru uses the NFS client of macOS. You can change this later in the menu."+oldMacFUSE(drive.MacFUSEVersion())) {
 		d.MacMount, a.macAsked = drive.MacFUSE, true
 	}
 	if a.ctx.Err() != nil { // quitting is not an answer
@@ -848,7 +857,64 @@ const macFUSEText = "macFUSE does not work yet, so DriveThru uses NFS for now. Y
 	"Macs with Apple silicon also need a change in Recovery Mode. The macFUSE website has the steps: https://macfuse.github.io\n\n" +
 	"DriveThru tries macFUSE again each time it connects."
 
-// useMacFUSE switches between macFUSE and NFS.
+// oldMacFUSE asks for an upgrade when version is too old. DriveThru goes on
+// with the old one.
+func oldMacFUSE(version string) string {
+	if !drive.MacFUSEOld(version) {
+		return ""
+	}
+	return "\n\nYour macFUSE is version " + version + ". Please upgrade it to " + drive.MacFUSEGood + " or newer, from https://macfuse.github.io. You can continue now and upgrade later."
+}
+
+// fskitQuestion is for a Mac where only the FSKit part of macFUSE can work.
+func fskitQuestion(version string) string {
+	s := "The kernel extension of macFUSE does not work on this Mac. macFUSE can use Apple's FSKit instead, but FSKit may not be mature yet: " +
+		"it is slower, and reading a file can fail when the file has just changed on the server."
+	if drive.MacFUSEOld(version) {
+		s += " Versions of macFUSE before 5.4 can also damage files with FSKit."
+	}
+	return s + "\n\nDo you want to continue with FSKit?\n\nYes: use FSKit.\nNo: use the NFS client of macOS, as now. Your drive is already connected this way." + oldMacFUSE(version)
+}
+
+const fskitText = "macFUSE does not work with FSKit yet, so DriveThru uses NFS for now. Your drive is connected.\n\n" +
+	"macOS must allow the macFUSE file system extension first: open System Settings, General, Login Items & Extensions, " +
+	"and turn macFUSE on under File System Extensions. Then disconnect and connect again."
+
+// askFSKit asks whether to use macFUSE through FSKit or NFS, when the kernel
+// extension does not work.
+func (a *app) askFSKit() {
+	if !a.fskitMu.TryLock() {
+		return // already on screen
+	}
+	defer a.fskitMu.Unlock()
+	yes := dialog.Warn(a.ctx, title, fskitQuestion(drive.MacFUSEVersion()))
+	if a.ctx.Err() != nil { // quitting is not an answer
+		return
+	}
+	if yes {
+		a.change(func(d *drive.Drive) error {
+			d.MacMount, a.macAsked = drive.MacFSKit, true
+			return nil
+		})
+		return
+	}
+	if !a.begin() {
+		return // busy: the question comes again
+	}
+	a.mu.Lock()
+	a.d.MacMount = drive.MacNFS // the drive uses it already
+	d := a.d
+	a.mu.Unlock()
+	err := drive.Save(d)
+	a.end()
+	a.showServices()
+	if err != nil {
+		dialog.Info(a.ctx, title, err.Error())
+	}
+}
+
+// useMacFUSE switches between macFUSE and NFS. Turned on, it tries the kernel
+// extension first.
 func (a *app) useMacFUSE(on bool) {
 	a.change(func(d *drive.Drive) error {
 		d.MacMount, a.macAsked = drive.MacNFS, on

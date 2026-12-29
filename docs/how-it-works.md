@@ -31,15 +31,18 @@ graph LR
 If [macFUSE](https://macfuse.github.io) is installed on a Mac, DriveThru offers to use it. This is recommended: macFUSE lets only you use the drive, not other users of the Mac. You can change it with **Use macFUSE** in the menu.
 
 - DriveThru does not install macFUSE. Without it, everything works through NFS.
-- It uses only the kernel extension of macFUSE, which must be allowed in **System Settings, Privacy & Security**. Macs with Apple silicon also need a change in Recovery Mode. See [the steps of macFUSE](https://github.com/macfuse/macfuse/wiki/Getting-Started).
+- The kernel extension of macFUSE must be allowed in **System Settings, Privacy & Security**. Macs with Apple silicon also need a change in Recovery Mode. See [the steps of macFUSE](https://github.com/macfuse/macfuse/wiki/Getting-Started).
+- Use macFUSE 5.5.0 or newer. With an older version DriveThru asks you to upgrade, but works.
 - If macFUSE does not work, DriveThru uses NFS. The menu then says **Use macFUSE (does not work, using NFS)**.
 
-!!! note "FSKit is not supported"
-    Since version 5, macFUSE can also work through Apple's FSKit, without a kernel extension. DriveThru does not support this. In macFUSE 5.5, FSKit is slower, lacks most mount options, and can fail to read a file whose size changed on the server. If the kernel extension is not allowed on your Mac, DriveThru uses NFS, not FSKit.
+!!! warning "FSKit may not be mature"
+    Since version 5, macFUSE can also work through Apple's FSKit, without a kernel extension (macOS 15.4 or later). If the kernel extension does not work on your Mac, DriveThru asks whether you want to continue with FSKit or use NFS. FSKit is slower, and in macFUSE 5.5 reading a file can fail when its size has just changed on the server. Before macFUSE 5.4, FSKit could store zeros in place of small changes.
+
+    macOS must allow the extension: **System Settings, General, Login Items & Extensions, File System Extensions**. To try the kernel extension again, turn **Use macFUSE** off and on in the menu. DriveThru with FSKit has not been tested on a real Mac yet. On a [shared Mac](#shared-macs), do not rely on it to keep other users out.
 
 ### Shared Macs
 
 !!! warning "Without macFUSE, do not use DriveThru on a Mac while other people are logged in to it"
     Without [macFUSE](#macfuse), the drive is shown through an NFS connection inside the Mac. It accepts connections only from the Mac itself, on a random port, but it has no password. While the drive is connected, another user who is logged in to the same Mac, also remotely, could find the port and read or change your files on the server.
 
-On a Mac that only you use this is not a concern. On a shared Mac, use macFUSE, or choose **Quit DriveThru** before you let someone else log in, also with fast user switching. Windows and Linux do not use NFS for the drive.
+On a Mac that only you use this is not a concern. On a shared Mac, use macFUSE with its kernel extension, or choose **Quit DriveThru** before you let someone else log in, also with fast user switching. Windows and Linux do not use NFS for the drive.

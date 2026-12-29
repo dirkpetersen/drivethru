@@ -51,7 +51,7 @@ If WinFsp is missing, DriveThru installs it only when it already has administrat
 
 **On Macs**, use the script in [Deploy on Macs](deploy-macs.md), with Jamf, Intune or another management system.
 
-On a Mac, nobody is asked about macFUSE. When it is installed but does not work, for example because its kernel extension is not allowed, DriveThru uses NFS. The FSKit mode of macFUSE is not supported. Read [the warning about shared Macs](how-it-works.md#shared-macs) first.
+On a Mac, the setup does not ask about macFUSE. When its kernel extension does not work, DriveThru uses NFS, and on macOS 15.4 or later it asks the user once, after connecting, whether to use [FSKit](how-it-works.md#macfuse) instead. `--no-mac-fuse` prevents this question. Read [the warning about shared Macs](how-it-works.md#shared-macs) first.
 
 Signing in to the server can still ask the user for a password or a two-factor approval. SSH keys avoid that.
 

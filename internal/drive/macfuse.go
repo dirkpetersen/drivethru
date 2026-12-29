@@ -2,6 +2,9 @@ package drive
 
 import (
 	"os"
+	"os/exec"
+	"strconv"
+	"strings"
 
 	"github.com/rclone/rclone/cmd/mountlib"
 )
@@ -36,4 +39,49 @@ func MacFUSEInstalled() bool {
 		}
 	}
 	return true
+}
+
+// MacFUSEGood is the version of macFUSE that DriveThru asks for. Before
+// 5.4, FSKit could store zeros in place of small writes; 5.5 has more fixes.
+const MacFUSEGood = "5.5.0"
+
+// MacFUSEVersion is the version of the installed macFUSE, "" when unknown.
+func MacFUSEVersion() string {
+	out, err := exec.Command("/usr/bin/plutil", "-extract", "CFBundleShortVersionString", "raw", "-o", "-", "/Library/Filesystems/macfuse.fs/Contents/Info.plist").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// MacFUSEOld reports whether version is older than MacFUSEGood.
+func MacFUSEOld(version string) bool { return version != "" && older(version, MacFUSEGood) }
+
+// FSKitAvailable reports whether macFUSE can work through Apple's FSKit on
+// this Mac. Whether the user has turned its extension on shows only in use.
+func FSKitAvailable() bool {
+	out, err := exec.Command("/usr/bin/sw_vers", "-productVersion").Output()
+	return err == nil && MacFUSEInstalled() && hasFSKit(strings.TrimSpace(string(out)), MacFUSEVersion())
+}
+
+func hasFSKit(macOS, macFUSE string) bool {
+	return macOS != "" && macFUSE != "" && !older(macOS, "15.4") && !older(macFUSE, "5.0")
+}
+
+// older compares versions such as 5.10.1 number by number.
+func older(a, b string) bool {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range max(len(x), len(y)) {
+		var n, m int
+		if i < len(x) {
+			n, _ = strconv.Atoi(x[i])
+		}
+		if i < len(y) {
+			m, _ = strconv.Atoi(y[i])
+		}
+		if n != m {
+			return n < m
+		}
+	}
+	return false
 }

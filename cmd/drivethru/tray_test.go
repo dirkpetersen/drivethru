@@ -71,3 +71,15 @@ func TestEditingText(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+func TestFSKitQuestion(t *testing.T) {
+	if s := fskitQuestion("5.5.0"); !strings.Contains(s, "may not be mature") || !strings.Contains(s, "NFS") || strings.Contains(s, "upgrade") || strings.Contains(s, "damage") {
+		t.Error(s)
+	}
+	if s := fskitQuestion("5.3.1"); !strings.Contains(s, "version 5.3.1") || !strings.Contains(s, "5.5.0 or newer") || !strings.Contains(s, "damage") {
+		t.Error(s)
+	}
+	if s := oldMacFUSE(""); s != "" {
+		t.Error(s)
+	}
+}
