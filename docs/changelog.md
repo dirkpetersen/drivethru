@@ -39,6 +39,7 @@ The first production release.
 
 - The files are not code-signed.
 - The macOS version is tested automatically on a Mac (the drive over SSH, and that each dialog opens), but nobody has used it by hand yet. Please report problems.
+- On a [shared Mac](how-it-works.md#shared-macs), other users who are logged in could reach your files while the drive is connected.
 - When you may not change a file on the server, you notice only when the upload fails and the icon turns red.
 
 ## v0.0.1

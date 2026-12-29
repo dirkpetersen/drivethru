@@ -37,7 +37,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | **OS** | Windows 10 or 11 (x64 or ARM64) | macOS 12 or later (Apple Silicon or Intel) | x64 or ARM64 with a system tray |
-| **Extra software** | [WinFsp](https://winfsp.dev). DriveThru offers to download and install it; you must be an administrator for that, once. | Nothing (uses the NFS client built into macOS) | FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs |
+| **Extra software** | [WinFsp](https://winfsp.dev). DriveThru offers to download and install it; you must be an administrator for that, once. | Nothing (uses the NFS client built into macOS; read [the warning about shared Macs](https://dirkpetersen.github.io/drivethru/how-it-works/#shared-macs)) | FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs |
 
 ## 📦 Installation
 
