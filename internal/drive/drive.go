@@ -1,5 +1,6 @@
-// Package drive holds DriveThru's one drive: its settings file, its SSH host
-// entry and the rclone mount.
+// Package drive holds DriveThru's one drive: its settings file, the SSH host
+// entries of its services and the rclone mount. Each service is a folder on
+// an SSH server and shows up as a folder of the drive.
 package drive
 
 import (
@@ -7,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,15 +18,24 @@ import (
 
 // Drive is the one drive DriveThru connects.
 type Drive struct {
-	Host    string `json:"host"`              // SSH server, e.g. login.example.edu
-	User    string `json:"user,omitempty"`    // "" means ask at sign-in
-	Port    int    `json:"port,omitempty"`    // 0 means 22
-	Jump    string `json:"jump,omitempty"`    // bastion in ProxyJump form, e.g. "me@bastion.example.edu"
-	Service string `json:"service,omitempty"` // server part of \\service\share; "" means the host's first label
-	Root    string `json:"root,omitempty"`    // remote folder; "" means the home folder
-	Letter  string `json:"letter,omitempty"`  // Windows drive letter; "" means T
-	Alias   string `json:"alias,omitempty"`   // SSH config alias DriveThru uses for Host
+	Letter   string    `json:"letter,omitempty"` // Windows drive letter; "" means T
+	Services []Service `json:"services"`
 }
+
+// Service is one folder on an SSH server, shown as the folder Name of the drive.
+type Service struct {
+	Name  string `json:"name"`            // folder name in the drive
+	Host  string `json:"host"`            // SSH server, e.g. login.example.edu
+	User  string `json:"user,omitempty"`  // "" means ask at sign-in
+	Port  int    `json:"port,omitempty"`  // 0 means 22
+	Jump  string `json:"jump,omitempty"`  // bastion in ProxyJump form, e.g. "me@bastion.example.edu"
+	Root  string `json:"root,omitempty"`  // remote folder; "" means the home folder
+	Alias string `json:"alias,omitempty"` // SSH config alias DriveThru uses for Host
+}
+
+// UNC is the network path Windows shows for the drive. Windows needs a
+// share name after the server name; Explorer shows it first: DriveThru (\\sshfs).
+const UNC = `\\sshfs\DriveThru`
 
 // Dir is DriveThru's settings folder.
 func Dir() (string, error) {
@@ -42,28 +51,51 @@ func file() (string, error) {
 	return filepath.Join(d, "drive.json"), err
 }
 
-// ErrNotSet means there is no drive yet.
+// ErrNotSet means there is no service yet.
 var ErrNotSet = errors.New("no drive set up yet")
 
 // Load reads the drive settings.
 func Load() (Drive, error) {
-	var d Drive
 	p, err := file()
 	if err != nil {
-		return d, err
+		return Drive{}, err
 	}
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
-		return d, ErrNotSet
+		return Drive{}, ErrNotSet
 	}
 	if err != nil {
-		return d, err
+		return Drive{}, err
 	}
-	if err := json.Unmarshal(b, &d); err != nil {
+	d, err := parse(b)
+	if err != nil {
 		return d, fmt.Errorf("reading %s: %w", p, err)
 	}
-	if d.Host == "" || d.Alias == "" {
+	if len(d.Services) == 0 {
 		return d, ErrNotSet
+	}
+	return d, nil
+}
+
+// parse reads the settings file. Up to v0.0.1 it held one service, with its
+// fields at the top level and its name under "service".
+func parse(b []byte) (Drive, error) {
+	var f struct {
+		Drive
+		Service
+		OldName string `json:"service"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return Drive{}, err
+	}
+	d := f.Drive
+	if len(d.Services) == 0 && f.Host != "" && f.Alias != "" {
+		s := f.Service
+		s.Name = f.OldName
+		if s.Name == "" {
+			s.Name = DefaultName(s.Host)
+		}
+		d.Services = []Service{s}
 	}
 	return d, nil
 }
@@ -81,57 +113,87 @@ func Save(d Drive) error {
 	return sshconfig.AtomicWrite(p, append(b, '\n'))
 }
 
-// Clean trims the fields and checks them. It fills nothing in.
-func (d *Drive) Clean() error {
-	d.Host = strings.TrimSpace(d.Host)
-	d.User = strings.TrimSpace(d.User)
-	d.Jump = strings.TrimSpace(d.Jump)
-	d.Service = strings.Trim(strings.TrimSpace(d.Service), `\/`)
-	d.Root = strings.TrimSpace(d.Root)
-	d.Letter = strings.ToUpper(strings.TrimRight(strings.TrimSpace(d.Letter), `:\`))
-	if d.Host == "" {
+// DefaultName is the first label of host ("login" for login.example.edu).
+func DefaultName(host string) string {
+	h, _, _ := strings.Cut(strings.TrimSpace(host), ".")
+	return h
+}
+
+// CleanLetter checks a drive letter as typed ("t:") and returns it as "T".
+func CleanLetter(l string) (string, error) {
+	l = strings.ToUpper(strings.TrimRight(strings.TrimSpace(l), `:\`))
+	if l != "" && (len(l) != 1 || l[0] < 'D' || l[0] > 'Z') {
+		return "", errors.New("the drive letter must be one letter from D to Z")
+	}
+	return l, nil
+}
+
+// Clean trims the fields and checks them. An empty name becomes the default.
+func (s *Service) Clean() error {
+	s.Host = strings.TrimSpace(s.Host)
+	s.User = strings.TrimSpace(s.User)
+	s.Jump = strings.TrimSpace(s.Jump)
+	s.Name = strings.Trim(strings.TrimSpace(s.Name), `\/`)
+	s.Root = strings.TrimSpace(s.Root)
+	if s.Host == "" {
 		return errors.New("the server name is empty")
 	}
-	if strings.ContainsAny(d.Host+d.User+d.Jump, " \t\r\n\"'\\") {
+	if strings.ContainsAny(s.Host+s.User+s.Jump, " \t\r\n\"'\\") {
 		return errors.New("server, user name and bastion may not contain spaces, quotes or backslashes")
 	}
-	if strings.ContainsAny(d.Service, `\/:*?"<>| `) {
-		return errors.New(`the service name may not contain \ / : * ? " < > | or spaces`)
+	if s.Name == "" {
+		s.Name = DefaultName(s.Host)
 	}
-	if strings.ContainsAny(d.Root, "\r\n\x00") {
+	if strings.ContainsAny(s.Name, "\\/:*?\"<>|= \t\r\n") || strings.Trim(s.Name, ".") != s.Name {
+		return errors.New(`the service name may not contain \ / : * ? " < > | = or spaces, or start or end with a dot`)
+	}
+	if strings.ContainsAny(s.Root, "\r\n\x00") {
 		return errors.New("the folder may not contain line breaks")
-	}
-	if d.Letter != "" && (len(d.Letter) != 1 || d.Letter[0] < 'D' || d.Letter[0] > 'Z') {
-		return errors.New("the drive letter must be one letter from D to Z")
 	}
 	return nil
 }
 
-// ServiceName is Service, or the first label of Host ("login" for
-// login.example.edu) when Service is empty.
-func (d Drive) ServiceName() string {
-	if d.Service != "" {
-		return d.Service
+// Put adds s, or replaces the service named old. Two services cannot have
+// the same name, also when only the case differs (Windows folder names).
+func (d *Drive) Put(old string, s Service) error {
+	at := -1
+	for i, o := range d.Services {
+		if old != "" && o.Name == old {
+			at = i
+		} else if strings.EqualFold(o.Name, s.Name) {
+			return fmt.Errorf("there is already a service named %s. Choose another name", o.Name)
+		}
 	}
-	h, _, _ := strings.Cut(d.Host, ".")
-	return h
+	list := append([]Service(nil), d.Services...) // never change a copy's list
+	if at >= 0 {
+		list[at] = s
+	} else {
+		list = append(list, s)
+	}
+	d.Services = list
+	return nil
 }
 
-// ShareName is the last folder of Root, or "home" for the home folder.
-func (d Drive) ShareName() string {
-	r := strings.TrimRight(d.Root, "/")
-	if r == "" || r == "~" {
-		return "home"
+// Remove takes the service called name off the drive.
+func (d *Drive) Remove(name string) {
+	var list []Service
+	for _, s := range d.Services {
+		if s.Name != name {
+			list = append(list, s)
+		}
 	}
-	return path.Base(r)
+	d.Services = list
 }
 
-// UNC is the network path Windows shows, \\service\share.
-func (d Drive) UNC() string { return `\\` + d.ServiceName() + `\` + d.ShareName() }
+// Others returns the services not called name.
+func (d Drive) Others(name string) []Service {
+	d.Remove(name)
+	return d.Services
+}
 
 // MountPoint is where the drive appears: "T:" on Windows,
-// /Volumes/<service> on macOS when that folder can be made, else
-// ~/<service>.
+// /Volumes/drivethru on macOS when that folder can be made, else
+// ~/drivethru.
 func (d Drive) MountPoint() (string, error) {
 	switch runtime.GOOS {
 	case "windows":
@@ -141,7 +203,7 @@ func (d Drive) MountPoint() (string, error) {
 		}
 		return l + ":", nil
 	case "darwin":
-		p := filepath.Join("/Volumes", d.ServiceName())
+		p := "/Volumes/drivethru"
 		if err := os.MkdirAll(p, 0o700); err == nil {
 			return p, nil
 		}
@@ -150,40 +212,95 @@ func (d Drive) MountPoint() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p := filepath.Join(home, d.ServiceName())
+	p := filepath.Join(home, "drivethru")
 	return p, os.MkdirAll(p, 0o700)
 }
 
-// SetupSSH writes the SSH host entry for d to DriveThru's own file in
-// ~/.ssh/config.d and returns d with Alias set. A host the user already has
-// an entry for keeps the user's alias and entry.
-func SetupSSH(p sshconfig.Paths, d Drive) (Drive, error) {
-	a, ours, ok, err := sshconfig.AliasSource(p, d.Host)
+// UseAccount makes every service, and every bastion, use the user name name
+// (Enterprise edition).
+func (s *Service) UseAccount(name string) {
+	s.User = name
+	s.Jump = strings.TrimSpace(s.Jump)
+	if s.Jump == "" {
+		return
+	}
+	hops := strings.Split(BareJump(s.Jump), ",")
+	for i, h := range hops {
+		hops[i] = name + "@" + h
+	}
+	s.Jump = strings.Join(hops, ",")
+}
+
+// BareJump is jump without user names.
+func BareJump(jump string) string {
+	hops := strings.Split(jump, ",")
+	for i, h := range hops {
+		hops[i] = strings.TrimSpace(h[strings.LastIndex(h, "@")+1:])
+	}
+	return strings.Join(hops, ",")
+}
+
+// SetupSSH writes the SSH host entry for s to DriveThru's own file in
+// ~/.ssh/config.d and returns s with Alias set. A host the user already has
+// an entry for (s.Host may also be the name of that entry) keeps the user's alias and entry, unless it names another user:
+// then DriveThru makes its own entry with the same port, bastion and keys. Services on the same server
+// share an entry, and so one sign-in, unless their user, port or bastion
+// differ; others are the drive's other services. The caller clears s.Alias
+// when the host changed.
+func SetupSSH(p sshconfig.Paths, s Service, others []Service) (Service, error) {
+	alias, ours, ok, err := sshconfig.AliasSource(p, s.Host)
 	if err != nil {
-		return d, err
+		return s, err
 	}
-	if ok && !ours && d.Jump == "" && d.Port == 0 {
-		d.Alias = a
-		return d, nil
-	}
-	alias := d.Alias
-	if ok && ours {
-		alias = a
-	}
-	if alias == "" {
-		var err error
-		if alias, err = sshconfig.UniqueAlias(p, "drivethru-"+strings.ToLower(d.ServiceName())); err != nil {
-			return d, err
+	hostName := s.Host
+	if !ok { // maybe s.Host is not a server but the name of an entry
+		h, found, err := sshconfig.Lookup(p, s.Host)
+		if err != nil {
+			return s, err
+		}
+		if found && !strings.EqualFold(h.HostName, s.Host) {
+			alias, ok, hostName = s.Host, true, h.HostName
 		}
 	}
-	h := sshconfig.Host{Alias: alias, HostName: d.Host, User: d.User, Port: d.Port, ProxyJump: d.Jump}
+	var own sshconfig.Host // the user's entry
+	if ok && !ours {
+		if own, _, err = sshconfig.Lookup(p, alias); err != nil {
+			return s, err
+		}
+		if s.Jump == "" && s.Port == 0 && (s.User == "" || s.User == own.User) {
+			s.Alias = alias
+			return s, nil
+		}
+	}
+	if ok && ours {
+		for _, o := range others {
+			if o.Alias == alias && (o.User != s.User || o.Port != s.Port || o.Jump != s.Jump) {
+				ok = false // its entry must stay as it is
+			}
+		}
+		if !ok && s.Alias != alias && strings.HasPrefix(s.Alias, "drivethru-") {
+			alias, ok = s.Alias, true // s has an entry of its own already
+		}
+	}
+	if !ok || !ours {
+		if alias, err = sshconfig.UniqueAlias(p, "drivethru-"+strings.ToLower(s.Name)); err != nil {
+			return s, err
+		}
+	}
+	h := sshconfig.Host{Alias: alias, HostName: hostName, User: s.User, Port: s.Port, ProxyJump: s.Jump, IdentityFiles: own.IdentityFiles}
+	if h.Port == 0 {
+		h.Port = own.Port
+	}
+	if h.ProxyJump == "" {
+		h.ProxyJump = own.ProxyJump
+	}
 	if _, err := sshconfig.PutDrivethruHost(p, h, runtime.GOOS); err != nil {
-		return d, err
+		return s, err
 	}
 	// The Include makes "ssh <alias>" in a terminal work the same way.
 	if _, err := sshconfig.EnsureInclude(p, time.Now()); err != nil {
-		return d, err
+		return s, err
 	}
-	d.Alias = alias
-	return d, nil
+	s.Alias = alias
+	return s, nil
 }

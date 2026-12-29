@@ -2,6 +2,7 @@ package drive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,14 +10,19 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/rclone/rclone/backend/local" // the VFS cache stores files through it
-	_ "github.com/rclone/rclone/backend/sftp"  // registers the sftp backend
+	_ "github.com/rclone/rclone/backend/combine" // one folder per service
+	_ "github.com/rclone/rclone/backend/local"   // the VFS cache stores files through it
+	_ "github.com/rclone/rclone/backend/sftp"    // registers the sftp backend
 	"github.com/rclone/rclone/cmd/mountlib"
 	rfs "github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/cache"
 	"github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/config/configmap"
 	"github.com/rclone/rclone/fs/config/configstruct"
 	rlog "github.com/rclone/rclone/fs/log"
+	"github.com/rclone/rclone/fs/rc"
+	"github.com/rclone/rclone/vfs"
+	"github.com/rclone/rclone/vfs/vfscache/writeback"
 	"github.com/rclone/rclone/vfs/vfscommon"
 )
 
@@ -30,7 +36,7 @@ import (
 //     server show up within a minute.
 //   - cache keeps files 24h, up to 10 GiB, and leaves 2 GiB free on the disk.
 //   - vfs_write_back 5s: saves go to the server 5 s after the file is closed.
-//   - Windows network_mode with volname \\service\share: Explorer treats the
+//   - Windows network_mode with volname \\sshfs\DriveThru: Explorer treats the
 //     drive as a network drive (no thumbnails of large remote files).
 var vfsSettings = map[string]string{
 	"vfs_cache_mode":           "full",
@@ -41,19 +47,13 @@ var vfsSettings = map[string]string{
 	"vfs_cache_min_free_space": "2Gi",
 	"vfs_write_back":           "5s",
 	"vfs_read_ahead":           "16Mi",
+	"umask":                    "007", // as sshx.Exec sets on the server: nothing for others
 }
 
-// mountMethod is rclone's mount for each OS: WinFsp (cmount) on Windows,
-// its NFS server on macOS (no kernel extension), FUSE on Linux.
-func mountMethod() string {
-	switch runtime.GOOS {
-	case "windows":
-		return "cmount"
-	case "darwin":
-		return "nfsmount"
-	}
-	return "mount"
-}
+// mountFn returns the mount for this OS, which asks the home rule: WinFsp
+// (cmount) on Windows, rclone's NFS server on macOS (no kernel extension),
+// FUSE on Linux. It is nil in a Windows build without the tag cmount.
+var mountFn func(*homeRule) mountlib.MountFn
 
 var initOnce sync.Once
 
@@ -90,67 +90,214 @@ func defaults(opts rfs.Options, overrides map[string]string) configmap.Simple {
 
 // Mounted is a live drive.
 type Mounted struct {
-	mp    *mountlib.MountPoint
-	Point string // where it appears, e.g. T:
+	mp       *mountlib.MountPoint
+	f        *guardedFs
+	Point    string           // where it appears, e.g. T:
+	Services []Service        // the services it shows
+	Failed   map[string]error // by name, the services that could not be opened
+	Left     int              // files still waiting for their upload after Unmount
 }
 
-// Mount shows d at its mount point. sshCmd is the command rclone runs to
-// reach the server (it appends "-s sftp"): DriveThru's own ssh-exec, which
-// uses the login the helper holds.
-func Mount(ctx context.Context, d Drive, sshCmd []string) (*Mounted, error) {
-	if err := initRclone(); err != nil {
-		return nil, fmt.Errorf("setting up rclone: %w", err)
+// Uploads counts the saved files that are not on the servers yet.
+type Uploads struct {
+	Waiting int // saved, and uploaded in a few seconds
+	Active  int // uploading now
+	Failing int // the last try failed; rclone tries again
+}
+
+// Uploads returns the current state of the upload queue.
+func (m *Mounted) Uploads() Uploads { return uploads(m.mp.VFS, m.f) }
+
+func uploads(v *vfs.VFS, f rfs.Fs) (u Uploads) {
+	call := rc.Calls.Get("vfs/queue") // the VFS has no other way to ask
+	if v == nil || call == nil {
+		return u
 	}
+	out, err := call.Fn(context.Background(), rc.Params{"fs": rfs.ConfigString(f)})
+	if err != nil {
+		return u // not mounted (any more)
+	}
+	queue, _ := out["queue"].([]writeback.QueueInfo)
+	for _, q := range queue {
+		switch {
+		// Each failure doubles the delay; a canceled upload (the file was
+		// saved again) resets it.
+		case q.Delay > time.Duration(v.Opt.WriteBack).Seconds()*1.5:
+			u.Failing++
+		case q.Uploading:
+			u.Active++
+		default:
+			u.Waiting++
+		}
+	}
+	return u
+}
+
+// sftpRemote is s as an rclone connection string. It sets every option, so
+// neither RCLONE_* variables nor an rclone.conf change anything. sshCmd is the command rclone
+// runs to reach the server (it appends "-s sftp").
+func sftpRemote(s Service, sshCmd []string) (string, error) {
 	info, err := rfs.Find("sftp")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	f, err := info.NewFs(ctx, "drivethru", d.Root, defaults(info.Options, map[string]string{
+	return ":sftp," + defaults(info.Options, map[string]string{
 		"ssh":               rfs.SpaceSepList(sshCmd).String(),
 		"disable_hashcheck": "true", // sftp hashes read whole files on the server
 		"shell_type":        "none", // run nothing on the server but sftp
 		"known_hosts_file":  "none", // the helper checks host keys, not rclone
-	}))
+	}).String() + ":" + s.Root, nil
+}
+
+// combined shows each remote (an rclone path) as the folder it is keyed by.
+func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
+	info, err := rfs.Find("combine")
 	if err != nil {
-		return nil, fmt.Errorf("opening %s on %s: %w", d.Root, d.Host, err)
+		return nil, err
 	}
+	var up rfs.SpaceSepList
+	for name, r := range remotes {
+		up = append(up, name+"="+r)
+	}
+	// The name is also the VFS cache folder. It and the service names must
+	// stay the same, so that waiting uploads continue at the next connect.
+	return info.NewFs(ctx, "services", "", defaults(info.Options, map[string]string{"upstreams": up.String()}))
+}
+
+// Mount shows services as folders of the drive d. sshCmd returns the command
+// rclone runs to reach an SSH alias: DriveThru's own ssh-exec, which uses
+// the login the helper holds. A service that cannot be opened is left out
+// and reported in Failed; Mount fails when none can. All changes pass g.
+func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd func(alias string) []string) (*Mounted, error) {
+	if err := initRclone(); err != nil {
+		return nil, fmt.Errorf("setting up rclone: %w", err)
+	}
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		remote = map[string]string{}
+		homes  = map[string]*serverHome{}
+		failed = map[string]error{}
+	)
+	for _, s := range services {
+		wg.Go(func() {
+			r, err := sftpRemote(s, sshCmd(s.Alias))
+			if err == nil {
+				_, err = cache.Get(ctx, r) // combine takes it from this cache
+			}
+			var home *serverHome
+			if err == nil && HomeNoUpload {
+				home, err = newServerHome(sshCmd(s.Alias), s.Root)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failed[s.Name] = fmt.Errorf("opening %s on %s: %w", s.Root, s.Host, err)
+				return
+			}
+			remote[s.Name] = r
+			if home != nil {
+				homes[s.Name] = home
+			}
+		})
+	}
+	wg.Wait()
+	if len(remote) == 0 {
+		var errs []error
+		for _, err := range failed {
+			errs = append(errs, err)
+		}
+		return nil, errors.Join(errs...)
+	}
+	f, err := combined(ctx, remote)
+	if err != nil {
+		return nil, fmt.Errorf("putting the services together: %w", err)
+	}
+	w := g.wrap(f)
+	if HomeNoUpload {
+		w.home, w.homes = newHomeRule(homes, g.OnRefuse), homes
+	}
+	m, err := mountFs(d, w)
+	if err != nil {
+		return nil, err
+	}
+	m.Failed = failed
+	for _, s := range services {
+		if remote[s.Name] != "" {
+			m.Services = append(m.Services, s)
+		}
+	}
+	return m, nil
+}
+
+// share is the Windows share name. Tests use another one, because a running
+// DriveThru already has UNC and Windows allows each name only once.
+var share = UNC
+
+// mountFs shows the files of f at d's mount point.
+func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 	var vopt vfscommon.Options
 	if err := configstruct.Set(defaults(vfscommon.OptionsInfo, vfsSettings), &vopt); err != nil {
 		return nil, err
 	}
 	mset := map[string]string{}
 	if runtime.GOOS == "windows" {
-		mset["volname"] = d.UNC()
+		mset["volname"] = share
 		mset["network_mode"] = "true"
 	} else {
-		mset["volname"] = d.ServiceName()
+		mset["volname"] = "drivethru"
 	}
 	var mopt mountlib.Options
 	if err := configstruct.Set(defaults(mountlib.OptionsInfo, mset), &mopt); err != nil {
 		return nil, err
 	}
-	name, fn := mountlib.ResolveMountMethod(mountMethod())
-	if fn == nil {
-		return nil, fmt.Errorf("this build of DriveThru cannot mount drives (%s missing)", mountMethod())
+	extra, err := fuseOptions()
+	if err != nil {
+		return nil, err
+	}
+	mopt.ExtraOptions = append(mopt.ExtraOptions, extra...)
+	if mountFn == nil {
+		return nil, errors.New("this build of DriveThru cannot mount drives (build tag cmount missing)")
 	}
 	point, err := d.MountPoint()
 	if err != nil {
 		return nil, err
 	}
-	mp := mountlib.NewMountPoint(fn, point, f, &mopt, &vopt)
-	if _, err := mp.Mount(); err != nil {
-		return nil, fmt.Errorf("showing the drive at %s (%s): %w", point, name, err)
+	for try := 1; ; try++ {
+		mp := mountlib.NewMountPoint(mountFn(f.home), point, f, &mopt, &vopt)
+		if _, err = mp.Mount(); err == nil {
+			return &Mounted{mp: mp, f: f, Point: point}, nil
+		}
+		// Windows keeps the share name while a program (Office, Explorer, a
+		// virus scanner) still has a file of the last drive open.
+		if runtime.GOOS != "windows" || try == mountTries {
+			break
+		}
+		rfs.Logf(nil, "showing the drive at %s failed, trying again: %v", point, err)
+		time.Sleep(time.Second)
 	}
-	return &Mounted{mp: mp, Point: point}, nil
+	f.close()
+	err = fmt.Errorf("showing the drive at %s: %w", point, err)
+	if runtime.GOOS == "windows" {
+		err = fmt.Errorf("%w\n\nIf the drive was connected before, close the files and windows that still use it, then choose Connect", err)
+	}
+	return nil, err
 }
+
+// mountTries is how often, once a second.
+const mountTries = 30
 
 // Unmount first waits up to a minute for saved files to reach the server
 // (as rclone mount does at exit), then removes the drive. Uploads still
-// waiting after that stay in the cache and go up at the next connect.
+// waiting after that stay in the cache and go up at the next connect. It
+// does not wait while the guard holds changes.
 func (m *Mounted) Unmount() error {
-	if m.mp.VFS != nil {
+	if m.mp.VFS != nil && m.f.g.Held() == nil {
 		m.mp.VFS.WaitForWriters(time.Minute)
 	}
+	defer m.f.close()
+	u := m.Uploads()
+	m.Left = u.Waiting + u.Active + u.Failing
 	return m.mp.Unmount()
 }
 

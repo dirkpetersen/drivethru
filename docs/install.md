@@ -1,0 +1,69 @@
+# Install
+
+DriveThru is a single file. Download it, run it, and it installs itself for your user account.
+
+!!! info "The downloads need a managed computer"
+    The release files are the Enterprise edition. They run only on a computer that an organization manages (any organization). See [Editions](editions.md) for what counts as managed and how to build the standard edition for other computers.
+
+## Download
+
+Get the file for your computer from the [latest release](https://github.com/dirkpetersen/drivethru/releases/latest):
+
+| Computer | File |
+|---|---|
+| Windows (most PCs) | `drivethru-windows-amd64.exe` |
+| Windows on ARM | `drivethru-windows-arm64.exe` |
+| Mac (Apple Silicon or Intel) | `drivethru-macos` |
+| Linux | `drivethru-linux-amd64` or `drivethru-linux-arm64` |
+
+`SHA256SUMS` in the same place has the checksums.
+
+## Run it
+
+=== "Windows"
+
+    Needs Windows 10 or 11.
+
+    1. Double-click the downloaded file. The files are not code-signed yet, so SmartScreen may ask: choose **More info**, then **Run anyway**.
+    2. If [WinFsp](https://winfsp.dev) is missing, DriveThru offers to download and install it. You must be an administrator for this one step. If your organization gives you administrator rights only on request (for example with *Make Me Admin*), request them **before** you choose **Yes**.
+
+=== "macOS"
+
+    Needs macOS 12 or later, and no other software.
+
+    ```bash
+    cd ~/Downloads
+    xattr -d com.apple.quarantine drivethru-macos
+    chmod +x drivethru-macos
+    ./drivethru-macos
+    ```
+
+=== "Linux"
+
+    Needs a system tray, FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs.
+
+    ```bash
+    chmod +x drivethru-linux-amd64
+    ./drivethru-linux-amd64
+    ```
+
+DriveThru copies itself to `.local/bin` in your home folder, adds a menu entry on Windows and Linux, and starts from there. You can then delete the download. It also starts when you log in; you can turn that off in its menu.
+
+Continue with the [Quick start](quick-start.md).
+
+## Upgrade
+
+Choose **About DriveThru…** at the bottom of the menu. If there is a newer release, DriveThru offers to install it: it downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. Close files that are open on the drive first.
+
+DriveThru looks for new versions only when you open this window.
+
+!!! note "Coming from v0.0.1"
+    That version has no **About** entry. Quit it, then download and run the new file. Your settings are kept, but your files move into a folder with the name of the service: `T:\report.docx` is now `T:\<service>\report.docx`.
+
+## Uninstall
+
+1. Wait until the icon is blue, so that everything is uploaded.
+2. Turn off **Start when I log in** in the menu, then choose **Quit DriveThru**.
+3. Delete `drivethru` (`drivethru.exe` on Windows) from `.local/bin`, its menu entry, and the [folders with settings and cache](cache.md#where-things-are).
+
+Your files on the server are not touched.

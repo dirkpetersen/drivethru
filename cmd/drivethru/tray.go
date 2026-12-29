@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,10 +15,12 @@ import (
 
 	"fyne.io/systray"
 
+	"github.com/dirkpetersen/drivethru/internal/account"
 	"github.com/dirkpetersen/drivethru/internal/autostart"
 	"github.com/dirkpetersen/drivethru/internal/dialog"
 	"github.com/dirkpetersen/drivethru/internal/drive"
 	"github.com/dirkpetersen/drivethru/internal/icon"
+	"github.com/dirkpetersen/drivethru/internal/managed"
 	"github.com/dirkpetersen/drivethru/internal/sshconfig"
 	"github.com/dirkpetersen/drivethru/internal/sshx"
 	"github.com/dirkpetersen/drivethru/internal/winfsp"
@@ -26,22 +28,46 @@ import (
 
 func init() { runtime.LockOSThread() } // the tray loop must run on the main thread (macOS)
 
-// app is the tray app. mu guards d, m and busy.
+// app is the tray app. mu guards the fields up to left.
 type app struct {
-	ctx  context.Context
-	mu   sync.Mutex
-	d    drive.Drive
-	m    *drive.Mounted
-	busy bool
+	ctx     context.Context
+	mu      sync.Mutex
+	d       drive.Drive
+	m       *drive.Mounted
+	busy    bool
+	lost    map[string]bool // aliases whose sign-in was lost and could not be renewed
+	problem bool            // the last connect had problems, or the drive stopped
+	closing *drive.Mounted  // being disconnected, maybe still uploading
+	uploads drive.Uploads   // of m or closing
+	left    int             // files that wait for their upload until the next connect
 
+	first     setup // command line options for a service to add
+	guard     *drive.Guard
+	aboutOpen sync.Mutex // held while About is on screen
+	restart   string     // the upgraded program to start after quitting; guarded by mu
+	warning   sync.Mutex // held while the ransomware warning is on screen
+
+	homeNotice sync.Mutex // held while homeRefused shows its message; guards homeShown
+	homeShown  time.Time
+
+	// menuMu guards the menu. Never lock it while holding mu.
+	menuMu               sync.Mutex
 	status, toggle, open *systray.MenuItem
+	statusText           string
+	shown                look               // what the icon and the status line show
+	menuKey              string             // the services the menu shows
+	menuStop             context.CancelFunc // ends the click handlers
 
 	noticeMu    sync.Mutex
 	closeNotice func() // closes the sign-in notice on screen, if any
 }
 
-func runTray(ctx context.Context) int {
-	if selfInstall(ctx) {
+func runTray(ctx context.Context, o setup) int {
+	if err := managed.Check(ctx); err != nil { // before the install, so nothing is copied
+		dialog.Info(ctx, title, err.Error())
+		return 1
+	}
+	if selfInstall(ctx, o.args) {
 		return 0
 	}
 	unlock, err := lockTray()
@@ -49,106 +75,179 @@ func runTray(ctx context.Context) int {
 		dialog.Info(ctx, title, err.Error())
 		return 1
 	}
+	unlock = sync.OnceFunc(unlock)
 	defer unlock()
 	if d, err := stateDir(); err == nil {
 		drive.InitLog(filepath.Join(d, "drivethru.log"))
 	}
-	a := &app{ctx: ctx}
+	a := &app{ctx: ctx, first: o}
+	if a.guard, err = drive.NewGuard(a.warnEncrypted); err != nil {
+		dialog.Info(ctx, title, err.Error())
+		return 1
+	}
+	a.guard.OnRefuse = a.homeRefused
 	systray.Run(a.ready, a.exit)
+	a.mu.Lock()
+	exe := a.restart
+	a.mu.Unlock()
+	if exe != "" {
+		unlock() // the new version needs it
+		cmd := exec.Command(exe)
+		detach(cmd)
+		if err := cmd.Start(); err != nil {
+			dialog.Info(context.Background(), title, "DriveThru was upgraded but could not start again: "+err.Error())
+			return 1
+		}
+	}
 	return 0
 }
 
-func trayIcon(connected bool) []byte {
+func trayIcon(c icon.Color) []byte {
 	if runtime.GOOS == "windows" {
-		return icon.ICO(32, connected)
+		return icon.ICO(32, c)
 	}
-	return icon.PNG(64, connected)
+	return icon.PNG(64, c)
 }
 
 func (a *app) ready() {
-	systray.SetIcon(trayIcon(false))
 	systray.SetTooltip(title)
-	a.status = systray.AddMenuItem("Not connected", "")
-	a.status.Disable()
-	systray.AddSeparator()
-	a.toggle = systray.AddMenuItem("Connect", "Connect the drive")
-	a.open = systray.AddMenuItem("Open drive", "Show the drive's files")
-	a.open.Disable()
-	settings := systray.AddMenuItem("Change drive…", "Change the server, folder or drive letter")
-	login := systray.AddMenuItemCheckbox("Start when I log in", "Start DriveThru and connect the drive when you log in", autostart.Enabled())
-	systray.AddSeparator()
-	quit := systray.AddMenuItem("Quit DriveThru", "Disconnect and quit")
+	a.showServices()
 
 	// The keeper holds the SSH helper open while the tray runs, so a login
 	// is not dropped when no file is open for a while.
 	go (&sshx.Keeper{}).Run(a.ctx)
-	go a.watch()
-
 	go func() {
-		for {
-			select {
-			case <-a.toggle.ClickedCh:
-				go a.toggleDrive()
-			case <-a.open.ClickedCh:
-				a.openDrive()
-			case <-settings.ClickedCh:
-				go a.changeDrive()
-			case <-login.ClickedCh:
-				on := !login.Checked()
-				if err := setAutostart(on); err != nil {
-					go dialog.Info(a.ctx, title, "Changing \"Start when I log in\" failed: "+err.Error())
-				} else if on {
-					login.Check()
-				} else {
-					login.Uncheck()
-				}
-			case <-quit.ClickedCh:
-				a.disconnect()
-				systray.Quit()
-				return
-			case <-a.ctx.Done():
-				systray.Quit()
-				return
-			}
-		}
+		<-a.ctx.Done()
+		systray.Quit()
 	}()
-
+	go a.watchUploads()
 	go func() {
-		d, err := drive.Load()
-		switch {
-		case errors.Is(err, drive.ErrNotSet):
-			// First run: start at login by default, so the drive is there after a restart.
-			if err := setAutostart(true); err == nil {
-				login.Check()
-			}
-			a.changeDrive()
-		case err != nil:
-			dialog.Info(a.ctx, title, err.Error())
-		default:
-			a.mu.Lock()
-			a.d = d
-			a.mu.Unlock()
-			a.connect()
-		}
+		a.start()
+		a.watch()
 	}()
 }
 
-func (a *app) exit() { a.disconnect() }
+// start loads the settings and connects, or asks for the first service.
+func (a *app) start() {
+	d, err := drive.Load()
+	if errors.Is(err, drive.ErrNotSet) {
+		// First run: start at login by default, so the drive is there after a restart.
+		if setAutostart(true) == nil {
+			a.rebuildMenu()
+		}
+		go a.addService()
+		return
+	}
+	if err == nil {
+		d, err = enforceAccount(d)
+	}
+	if err != nil {
+		dialog.Info(a.ctx, title, err.Error())
+		return
+	}
+	a.mu.Lock()
+	a.d = d
+	a.mu.Unlock()
+	a.showServices()
+	a.connect()
+	if a.guard.Held() != nil { // since before a restart
+		go a.warnEncrypted()
+	}
+	if a.first.service.Host != "" {
+		go a.addService()
+	}
+}
+
+// enforceAccount makes the Enterprise edition sign in to every service as
+// the signed-in user, also when the settings say something else.
+func enforceAccount(d drive.Drive) (drive.Drive, error) {
+	if !managed.Enterprise {
+		return d, nil
+	}
+	p, err := sshconfig.DefaultPaths()
+	if err != nil {
+		return d, err
+	}
+	changed := false
+	for _, s := range d.Services {
+		old := s
+		if err := useAccount(&s); err != nil {
+			return d, err
+		}
+		h, _, err := sshconfig.Lookup(p, s.Alias)
+		if err != nil {
+			return d, err
+		}
+		if s == old && h.User == s.User {
+			continue
+		}
+		if s, err = drive.SetupSSH(p, s, d.Others(s.Name)); err != nil {
+			return d, err
+		}
+		if err := d.Put(s.Name, s); err != nil {
+			return d, err
+		}
+		changed = true
+	}
+	if changed {
+		return d, drive.Save(d)
+	}
+	return d, nil
+}
+
+// exit runs after the menu is gone, so it only removes the drive.
+func (a *app) exit() {
+	if m := a.takeDrive(); m != nil {
+		m.Unmount()
+	}
+}
+
+// takeDrive returns the live drive, if any, and marks it as disconnected.
+func (a *app) takeDrive() *drive.Mounted {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.m
+	a.m = nil
+	return m
+}
 
 // setStatus updates the menu and the icon.
 func (a *app) setStatus(msg string) {
+	a.menuMu.Lock()
+	defer a.menuMu.Unlock()
+	a.statusText = msg
+	a.applyStatus()
+}
+
+// look is what the icon and the status line show.
+type look struct {
+	color icon.Color
+	text  string
+	on    bool
+}
+
+// applyStatus shows the current state. The caller holds menuMu.
+func (a *app) applyStatus() {
 	a.mu.Lock()
-	on := a.m != nil
+	on, held := a.m != nil, a.guard.Held() != nil
+	l := look{on: on}
+	l.color, l.text = state(on, held, a.problem || len(a.lost) > 0, a.uploads, a.left)
 	a.mu.Unlock()
-	if msg == "" {
-		msg = "Not connected"
-		if on {
-			msg = "Connected: " + a.label()
-		}
+	switch {
+	case a.statusText != "":
+		l.text = a.statusText
+	case on && l.text == "":
+		l.text = "Connected: " + a.label()
+	case l.text == "":
+		l.text = "Not connected"
 	}
-	a.status.SetTitle(msg)
-	systray.SetTooltip(title + ": " + msg)
-	systray.SetIcon(trayIcon(on))
+	if l == a.shown {
+		return
+	}
+	a.shown = l
+	a.status.SetTitle(l.text)
+	systray.SetTooltip(title + ": " + l.text)
+	systray.SetIcon(trayIcon(l.color))
 	if on {
 		a.toggle.SetTitle("Disconnect")
 		a.open.Enable()
@@ -158,17 +257,184 @@ func (a *app) setStatus(msg string) {
 	}
 }
 
-// label is how the drive is named in the menu, e.g. T: (\\hpc\home).
+// state picks the icon color, and the status text if there is something to
+// say about it. Problems come first, then uploads.
+func state(on, held, problem bool, u drive.Uploads, left int) (icon.Color, string) {
+	files := func(n int) string {
+		if n == 1 {
+			return "1 file"
+		}
+		return fmt.Sprintf("%d files", n)
+	}
+	switch {
+	case held:
+		return icon.Red, "Changes stopped: files look encrypted"
+	case u.Failing > 0:
+		return icon.Red, "Upload failed, trying again: " + files(u.Failing)
+	case problem && !on:
+		return icon.Red, "Not connected: there was a problem"
+	case problem:
+		return icon.Red, "" // the menu shows which service is not connected
+	case u.Active > 0:
+		return icon.Green, "Uploading " + files(u.Active+u.Waiting)
+	case u.Waiting > 0:
+		return icon.Orange, "Waiting to upload " + files(u.Waiting)
+	case on:
+		return icon.Blue, ""
+	case left > 0:
+		return icon.Orange, "Not connected, not uploaded yet: " + files(left)
+	}
+	return icon.Gray, ""
+}
+
+// watchUploads keeps the icon up to date with the uploads.
+func (a *app) watchUploads() {
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-t.C:
+		}
+		a.mu.Lock()
+		m := a.m
+		if m == nil {
+			m = a.closing
+		}
+		a.mu.Unlock()
+		var u drive.Uploads
+		if m != nil {
+			u = m.Uploads()
+		}
+		a.mu.Lock()
+		a.uploads = u
+		a.mu.Unlock()
+		a.menuMu.Lock()
+		a.applyStatus()
+		a.menuMu.Unlock()
+	}
+}
+
+func (a *app) setProblem(p bool) {
+	a.mu.Lock()
+	a.problem = p
+	a.mu.Unlock()
+}
+
+// label is how the drive is named in the menu, e.g. T: (hpc, lab).
 func (a *app) label() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.m == nil {
-		return a.d.UNC()
+		return drive.UNC
 	}
+	var names []string
+	for _, s := range a.m.Services {
+		if !a.lost[s.Alias] {
+			names = append(names, s.Name)
+		}
+	}
+	return a.m.Point + " (" + strings.Join(names, ", ") + ")"
+}
+
+// showServices rebuilds the menu when the services in it have changed.
+func (a *app) showServices() { a.buildMenu(false) }
+
+// rebuildMenu rebuilds the menu in any case.
+func (a *app) rebuildMenu() { a.buildMenu(true) }
+
+// buildMenu makes the whole menu: systray can only add items at the end, and
+// the services are in the middle.
+func (a *app) buildMenu(always bool) {
+	a.menuMu.Lock()
+	defer a.menuMu.Unlock()
+	a.mu.Lock()
+	services, on, connected := a.d.Services, map[string]bool{}, a.m != nil
+	if connected {
+		for _, s := range a.m.Services {
+			on[s.Name] = !a.lost[s.Alias]
+		}
+	}
+	a.mu.Unlock()
+	held := a.guard.Held() != nil
+	key := fmt.Sprint(connected, on, services, held)
+	if a.menuStop != nil {
+		if !always && key == a.menuKey {
+			return
+		}
+		a.menuStop()
+		systray.ResetMenu()
+	}
+	a.shown = look{} // the new menu items have no text yet
+	a.menuKey = key
+	ctx, stop := context.WithCancel(a.ctx)
+	a.menuStop = stop
+	onClick := func(it *systray.MenuItem, do func()) {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-it.ClickedCh:
+					if !ok || ctx.Err() != nil {
+						return // removing an item closes the channel: not a click
+					}
+					go do()
+				}
+			}
+		}()
+	}
+
+	a.status = systray.AddMenuItem("", "")
+	a.status.Disable()
+	if held {
+		onClick(systray.AddMenuItem("Review encrypted files…", "Decide whether the changes may go to the server"), a.warnEncrypted)
+		onClick(systray.AddMenuItem("Discard waiting changes…", "Keep the files on the server as they are"), a.discardChanges)
+	}
+	a.toggle = systray.AddMenuItem("Connect", "Connect or disconnect the drive")
+	onClick(a.toggle, a.toggleDrive)
+	a.open = systray.AddMenuItem("Open drive", "Show the drive's files")
+	onClick(a.open, func() { a.openDrive("") })
+
+	systray.AddSeparator()
+	for _, s := range services {
+		text := s.Name
+		if connected && !on[s.Name] {
+			text += " (not connected)"
+		}
+		it := systray.AddMenuItem(text, s.Host)
+		if on[s.Name] {
+			onClick(it.AddSubMenuItem("Open", ""), func() { a.openDrive(s.Name) })
+		} else if connected {
+			onClick(it.AddSubMenuItem("Connect again", ""), a.reconnect)
+		}
+		onClick(it.AddSubMenuItem("Change…", ""), func() { a.editService(s) })
+		onClick(it.AddSubMenuItem("Remove…", ""), func() { a.removeService(s) })
+	}
+	onClick(systray.AddMenuItem("Add Service…", "Add a folder on an SSH server to the drive"), a.addService)
+	systray.AddSeparator()
+
 	if runtime.GOOS == "windows" {
-		return a.m.Point + " (" + a.d.UNC() + ")"
+		onClick(systray.AddMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
 	}
-	return a.m.Point
+	login := systray.AddMenuItemCheckbox("Start when I log in", "Start DriveThru and connect the drive when you log in", autostart.Enabled())
+	onClick(login, func() {
+		on := !login.Checked()
+		if err := setAutostart(on); err != nil {
+			dialog.Info(a.ctx, title, "Changing \"Start when I log in\" failed: "+err.Error())
+		} else if on {
+			login.Check()
+		} else {
+			login.Uncheck()
+		}
+	})
+	onClick(systray.AddMenuItem("Quit DriveThru", "Disconnect and quit"), func() {
+		a.disconnect()
+		systray.Quit()
+	})
+	onClick(systray.AddMenuItem("About DriveThru…", "Version, credits and upgrade"), a.about)
+	a.applyStatus()
 }
 
 func (a *app) toggleDrive() {
@@ -199,57 +465,94 @@ func (a *app) end() {
 	a.mu.Unlock()
 }
 
-// connect signs in (if needed) and shows the drive.
+// connect signs in to every service (if needed) and shows the drive. A
+// service that does not work is left out, so the others stay usable.
 func (a *app) connect() {
 	if !a.begin() {
 		return
 	}
-	defer a.end()
+	a.setProblem(false)
+	problems := a.connectAll()
+	a.setProblem(len(problems) > 0)
+	a.end()
+	a.setStatus("")
+	a.showServices()
+	if len(problems) > 0 {
+		dialog.Info(a.ctx, title, strings.Join(problems, "\n\n"))
+	}
+}
+
+// connectAll does the work of connect and returns what to tell the user.
+func (a *app) connectAll() (problems []string) {
 	a.mu.Lock()
 	d, on := a.d, a.m != nil
 	a.mu.Unlock()
-	if on || d.Alias == "" {
-		return
+	if on || len(d.Services) == 0 {
+		return nil
 	}
 	if err := a.ensureWinFsp(); err != nil {
-		a.fail(err)
-		return
-	}
-	a.setStatus("Signing in to " + d.Host + "…")
-	if err := a.login(d.Alias); err != nil {
-		a.fail(err)
-		return
+		return []string{err.Error()}
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		a.fail(err)
-		return
+		return []string{err.Error()}
+	}
+	var ready []drive.Service
+	logins := map[string]error{} // by alias: services can share a sign-in
+	for _, s := range d.Services {
+		err, done := logins[s.Alias]
+		if !done {
+			a.setStatus("Signing in to " + s.Host + "…")
+			err = a.login(s.Alias)
+			logins[s.Alias] = err
+			if err != nil && !canceled(err) {
+				problems = append(problems, s.Name+": "+err.Error())
+			}
+		}
+		if err == nil {
+			ready = append(ready, s)
+		}
+	}
+	if len(ready) == 0 || a.ctx.Err() != nil {
+		return problems
 	}
 	a.setStatus("Connecting the drive…")
-	m, err := drive.Mount(a.ctx, d, []string{exe, "ssh-exec", d.Alias})
+	m, err := drive.Mount(a.ctx, d, a.guard, ready, func(alias string) []string { return []string{exe, "ssh-exec", alias} })
 	if err != nil {
-		a.fail(err)
-		return
+		return append(problems, err.Error())
+	}
+	for name, err := range m.Failed {
+		problems = append(problems, name+": "+err.Error())
 	}
 	a.mu.Lock()
-	a.m = m
+	a.m, a.lost, a.left = m, map[string]bool{}, 0
 	a.mu.Unlock()
-	a.setStatus("")
 	go func() {
 		err := <-m.Errors()
 		a.mu.Lock()
 		gone := a.m == m
 		if gone {
-			a.m = nil
+			a.m, a.problem = nil, err != nil
 		}
 		a.mu.Unlock()
 		if gone {
 			a.setStatus("")
+			a.showServices()
 			if err != nil {
 				a.fail(fmt.Errorf("the drive stopped: %w", err))
 			}
 		}
 	}()
+	return problems
+}
+
+func (a *app) reconnect() {
+	a.disconnect()
+	a.connect()
+}
+
+func canceled(err error) bool {
+	return errors.Is(err, dialog.ErrCanceled) || errors.Is(err, context.Canceled)
 }
 
 // login makes the helper hold a login for alias, asking with dialogs.
@@ -263,7 +566,7 @@ func (a *app) login(alias string) error {
 
 func (a *app) fail(err error) {
 	a.setStatus("")
-	if errors.Is(err, dialog.ErrCanceled) || errors.Is(err, context.Canceled) {
+	if canceled(err) {
 		return
 	}
 	dialog.Info(a.ctx, title, err.Error())
@@ -271,55 +574,114 @@ func (a *app) fail(err error) {
 
 // disconnect removes the drive. Files saved just before are uploaded first.
 func (a *app) disconnect() {
-	a.mu.Lock()
-	m := a.m
-	a.m = nil
-	a.mu.Unlock()
+	m := a.takeDrive()
 	if m == nil {
 		return
 	}
+	a.mu.Lock()
+	a.closing, a.problem, a.lost = m, false, nil
+	a.mu.Unlock()
 	a.setStatus("Disconnecting…")
 	if err := m.Unmount(); err != nil {
 		dialog.Info(a.ctx, title, "Disconnecting the drive failed: "+err.Error())
 	}
+	a.mu.Lock()
+	a.closing, a.uploads, a.left = nil, drive.Uploads{}, m.Left
+	a.mu.Unlock()
 	a.setStatus("")
+	a.showServices()
 }
 
-// watch signs in again when the login was lost (sleep, network change)
-// while the drive is connected. Logins with keys need no questions.
+// watch signs in again when a login was lost (sleep, network change)
+// while the drive is connected. Logins with keys need no questions. It also
+// picks up settings that another DriveThru saved (--unattended).
 func (a *app) watch() {
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
-	for {
+	for n := 1; ; n++ {
 		select {
 		case <-a.ctx.Done():
 			return
 		case <-t.C:
 		}
-		a.mu.Lock()
-		on, alias := a.m != nil, a.d.Alias
-		a.mu.Unlock()
-		if !on {
-			continue
+		a.checkSettings()
+		if n%6 == 0 {
+			a.checkLogins()
 		}
+	}
+}
+
+func (a *app) checkSettings() {
+	if !a.begin() {
+		return // connecting, or saving settings itself
+	}
+	a.mu.Lock()
+	cur := a.d
+	a.mu.Unlock()
+	d, err := drive.Load()
+	if err != nil || reflect.DeepEqual(d, cur) {
+		a.end()
+		return
+	}
+	d, err = enforceAccount(d)
+	if err != nil || reflect.DeepEqual(d, cur) {
+		a.end()
+		return
+	}
+	a.use(d)
+}
+
+func (a *app) checkLogins() {
+	a.mu.Lock()
+	m := a.m
+	names := map[string][]string{} // services by alias
+	if m != nil {
+		for _, s := range m.Services {
+			if !a.lost[s.Alias] {
+				names[s.Alias] = append(names[s.Alias], s.Name)
+			}
+		}
+	}
+	a.mu.Unlock()
+	left := len(names)
+	for alias, svcs := range names {
 		cl, err := sshx.ConnectCached(a.ctx, alias, sshx.ConnectOptions{})
 		if err == nil {
 			cl.Close()
 			continue
 		}
 		if !a.begin() {
-			continue
+			return
 		}
 		a.setStatus("Signing in again…")
 		err = a.login(alias)
-		a.end()
-		if err != nil {
-			// One try only: retrying every 30 s would show a dialog every 30 s.
-			a.disconnect()
-			dialog.Info(a.ctx, title, "The connection to the server was lost and signing in again did not work. Choose Connect to try again.")
+		if err == nil {
+			a.end()
+			a.setStatus("")
 			continue
 		}
+		// One try only: retrying every 30 s would show a dialog every 30 s.
+		a.mu.Lock()
+		same := a.m == m
+		if same {
+			a.lost[alias] = true
+		}
+		a.mu.Unlock()
+		a.end()
+		if !same {
+			return // disconnected meanwhile
+		}
+		left--
 		a.setStatus("")
+		a.showServices()
+		msg := "The connection to " + strings.Join(svcs, ", ") + " was lost and signing in again did not work. "
+		if left == 0 {
+			a.disconnect()
+			a.setProblem(true)
+			dialog.Info(a.ctx, title, msg+"Choose Connect to try again.")
+			return
+		}
+		dialog.Info(a.ctx, title, msg+"Your other services still work. To try again, choose the service in the menu, then Connect again.")
 	}
 }
 
@@ -329,8 +691,10 @@ func (a *app) ensureWinFsp() error {
 		return nil
 	}
 	if !dialog.Confirm(a.ctx, title, "DriveThru needs WinFsp (free, from winfsp.dev) to show a drive in Windows. It is not installed.\n\n"+
-		"Installing it needs administrator rights: Windows will ask for permission, maybe for an administrator password.\n\nDownload and install WinFsp now?") {
-		return errors.New("DriveThru cannot show the drive without WinFsp. Install it from https://winfsp.dev and choose Connect again.")
+		"You must be an administrator of this computer to install it. If you are not one all the time, become an administrator now, before you continue "+
+		"(for example with \"Make Me Admin\", if your organization has it).\n\n"+
+		"Then choose Yes: DriveThru downloads WinFsp, and Windows asks for permission to install it.") {
+		return errors.New("DriveThru cannot show the drive without WinFsp. When you are an administrator, choose Connect again, or install WinFsp from https://winfsp.dev.")
 	}
 	a.setStatus("Downloading WinFsp…")
 	dir, err := os.MkdirTemp("", "drivethru-winfsp-")
@@ -346,85 +710,290 @@ func (a *app) ensureWinFsp() error {
 	return winfsp.Install(a.ctx, msi)
 }
 
-// changeDrive asks for the drive settings, saves them and connects.
-func (a *app) changeDrive() {
+// warnEncrypted tells the user that the guard holds all changes and asks
+// whether the encryption was intended.
+func (a *app) warnEncrypted() {
+	if !a.warning.TryLock() {
+		return // already on screen
+	}
+	defer a.warning.Unlock()
+	files := a.guard.Held()
+	if files == nil {
+		return
+	}
+	a.showServices()
+	a.setStatus("")
+	question := fmt.Sprintf("WARNING: suddenly %d files on your drive are encrypted:\n\n%s\n\n"+
+		"This may be ransomware. DriveThru has stopped all changes to the server. Is this what you intended?\n\n"+
+		"If NOT, or if you are not sure: choose Cancel.\n\n"+
+		"If you encrypted these files yourself: type the word YES below, then choose OK. The changes then go to the server.",
+		len(files), strings.Join(files, "\n"))
+	prompt := question
+	for {
+		answer, err := dialog.Ask(a.ctx, title+": possible ransomware", prompt, "", false)
+		if err != nil {
+			dialog.Info(a.ctx, title, "DriveThru keeps holding back all changes, so the files on the server are safe.\n\n"+
+				"Disconnect this computer from the network and call your IT support.\n\n"+
+				"To answer again, choose \"Review encrypted files…\" in the menu.")
+			return
+		}
+		if typedYes(answer) {
+			break
+		}
+		prompt = question + "\n\nYou did not type YES. Type the whole word, or choose Cancel."
+	}
+	a.release(true)
+}
+
+// typedYes reports whether the user wrote the word yes. A click or a
+// single key must not be enough to let encrypted files through.
+func typedYes(s string) bool { return strings.EqualFold(strings.TrimSpace(s), "yes") }
+
+// release lets changes go to the servers again.
+func (a *app) release(intended bool) {
+	if err := a.guard.Resume(intended); err != nil {
+		dialog.Info(a.ctx, title, err.Error())
+	}
+	a.showServices()
+	a.setStatus("")
+}
+
+// discardChanges drops the changes the guard holds, so the servers keep
+// their files. A copy stays on this computer.
+func (a *app) discardChanges() {
+	if !dialog.Warn(a.ctx, title, "Discard all changes that are not on the server yet? The files on the server stay as they are.\n\n"+
+		"Do this only when the ransomware is gone from this computer. DriveThru then lets new changes through again.") {
+		return
+	}
+	if !a.begin() {
+		dialog.Info(a.ctx, title, "DriveThru is still connecting. Wait until it is finished, then try again.")
+		return
+	}
+	if a.guard.Held() == nil { // released meanwhile
+		a.end()
+		return
+	}
+	a.disconnect()
+	dir, err := drive.SetAside()
+	if err == nil {
+		a.release(false)
+	}
+	a.end()
+	a.connect()
+	if err != nil {
+		dialog.Info(a.ctx, title, "The changes are still held back: "+err.Error())
+		return
+	}
+	dialog.Info(a.ctx, title, "The waiting changes were discarded. A copy is in "+dir+". Delete it when you do not need it.")
+}
+
+// change applies edit to the drive settings, saves them and connects again.
+func (a *app) change(edit func(*drive.Drive) error) {
+	if !a.begin() {
+		dialog.Info(a.ctx, title, "DriveThru is still connecting. Wait until it is finished, then try again.")
+		return
+	}
 	a.mu.Lock()
 	d := a.d
 	a.mu.Unlock()
-	nd, err := askDrive(a.ctx, d)
+	err := edit(&d)
+	if err == nil {
+		err = drive.Save(d)
+	}
 	if err != nil {
-		if !errors.Is(err, dialog.ErrCanceled) {
+		a.end()
+		dialog.Info(a.ctx, title, err.Error())
+		return
+	}
+	a.use(d)
+}
+
+// use connects the drive with the settings d. It ends what begin started.
+func (a *app) use(d drive.Drive) {
+	a.disconnect()
+	a.mu.Lock()
+	a.d = d
+	a.mu.Unlock()
+	a.end()
+	a.showServices()
+	a.connect()
+}
+
+// addService asks for a new service, one question after the other.
+func (a *app) addService() {
+	a.mu.Lock()
+	letter := a.d.Letter
+	a.mu.Unlock()
+	s, err := askService(a.ctx, a.first.service)
+	if err == nil && runtime.GOOS == "windows" && letter == "" {
+		letter, err = askLetter(a.ctx, a.first.letter)
+	}
+	if err != nil {
+		if !canceled(err) {
 			dialog.Info(a.ctx, title, err.Error())
 		}
 		return
 	}
-	a.mu.Lock()
-	busy := a.busy
-	a.mu.Unlock()
-	if busy {
-		dialog.Info(a.ctx, title, "DriveThru is still connecting. Wait until it is finished, then choose Change drive… again.")
-		return
-	}
-	a.disconnect()
-	a.mu.Lock()
-	a.d = nd
-	a.mu.Unlock()
-	a.connect()
+	a.first = setup{}
+	a.change(func(d *drive.Drive) error {
+		if letter != "" {
+			d.Letter = letter
+		}
+		return put(d, "", s)
+	})
 }
 
-// askDrive asks for each setting in turn, with the current value prefilled.
-func askDrive(ctx context.Context, d drive.Drive) (drive.Drive, error) {
-	ask := func(prompt, def string) (string, error) { return dialog.Ask(ctx, title+" setup", prompt, def, false) }
-	var err error
-	if d.Host, err = ask("SSH server name (for example login.example.edu):", d.Host); err != nil {
-		return d, err
-	}
-	if d.User == "" {
-		if u, uerr := user.Current(); uerr == nil {
-			d.User = u.Username[strings.LastIndex(u.Username, `\`)+1:]
+// editService shows all settings of the service old in one dialog, again
+// with what was typed when something is wrong.
+func (a *app) editService(old drive.Service) {
+	s := old
+	for {
+		fields := []struct {
+			label string
+			value *string
+		}{
+			{"SSH server", &s.Host},
+			{"User name", &s.User},
+			{"Bastion (jump) host, empty if none", &s.Jump},
+			{"Service name (folder on the drive)", &s.Name},
+			{"Folder on the server, empty for your home folder", &s.Root},
+		}
+		if managed.Enterprise { // always the signed-in user
+			s.Jump = drive.BareJump(s.Jump)
+			fields = append(fields[:1], fields[2:]...)
+		}
+		var form []dialog.Field
+		for _, f := range fields {
+			form = append(form, dialog.Field{Label: f.label, Value: *f.value})
+		}
+		out, err := dialog.Form(a.ctx, title+": "+old.Name, form)
+		if canceled(err) {
+			return
+		}
+		if err == nil {
+			for i, f := range fields {
+				*f.value = out[i]
+			}
+			if err = useAccount(&s); err == nil {
+				err = s.Clean()
+			}
+		}
+		if err == nil {
+			if s.Alias = old.Alias; s.Host != old.Host {
+				s.Alias = "" // it belongs to the old server
+			}
+			if s == old {
+				return // nothing changed
+			}
+			a.mu.Lock()
+			d := a.d
+			a.mu.Unlock()
+			if err = d.Put(old.Name, s); err == nil { // the name is free
+				a.change(func(d *drive.Drive) error { return put(d, old.Name, s) })
+				return
+			}
+		}
+		dialog.Info(a.ctx, title, err.Error())
+		if out == nil {
+			return // the dialog itself does not work
 		}
 	}
-	if d.User, err = ask("Your user name on "+strings.TrimSpace(d.Host)+":", d.User); err != nil {
-		return d, err
-	}
-	if d.Jump, err = ask("Bastion (jump) host, if you must go through one first.\nLeave empty if not (for example me@bastion.example.edu):", d.Jump); err != nil {
-		return d, err
-	}
-	svc := d.Service
-	if svc == "" {
-		h, _, _ := strings.Cut(strings.TrimSpace(d.Host), ".")
-		svc = h
-	}
-	if d.Service, err = ask(`Service name. The drive shows as \\service\folder (default: the server name):`, svc); err != nil {
-		return d, err
-	}
-	if d.Root, err = ask("Folder on the server. Leave empty for your home folder (for example /projects/mylab):", d.Root); err != nil {
-		return d, err
-	}
-	if runtime.GOOS == "windows" {
-		l := d.Letter
-		if l == "" {
-			l = "T"
-		}
-		if d.Letter, err = ask("Drive letter:", l); err != nil {
-			return d, err
-		}
-	}
-	if err := d.Clean(); err != nil {
-		return d, err
+}
+
+// put writes the SSH entry of s and puts s on d in place of old ("" for a
+// new service).
+func put(d *drive.Drive, old string, s drive.Service) error {
+	others := d.Others(old)
+	if err := d.Put(old, s); err != nil { // the name, before anything is written
+		return err
 	}
 	p, err := sshconfig.DefaultPaths()
 	if err != nil {
-		return d, err
+		return err
 	}
-	if d, err = drive.SetupSSH(p, d); err != nil {
-		return d, err
+	if s, err = drive.SetupSSH(p, s, others); err != nil {
+		return err
 	}
-	return d, drive.Save(d)
+	return d.Put(s.Name, s)
 }
 
-// openDrive shows the drive in Explorer, Finder or the file manager.
-func (a *app) openDrive() {
+func (a *app) removeService(s drive.Service) {
+	if !dialog.Confirm(a.ctx, title, "Remove "+s.Name+" from the drive?\n\nThe files on "+s.Host+" are not touched.") {
+		return
+	}
+	a.change(func(d *drive.Drive) error {
+		d.Remove(s.Name)
+		return nil
+	})
+}
+
+func (a *app) changeLetter() {
+	a.mu.Lock()
+	l := a.d.Letter
+	a.mu.Unlock()
+	l, err := askLetter(a.ctx, l)
+	if err != nil {
+		if !canceled(err) {
+			dialog.Info(a.ctx, title, err.Error())
+		}
+		return
+	}
+	a.change(func(d *drive.Drive) error {
+		d.Letter = l
+		return nil
+	})
+}
+
+func askLetter(ctx context.Context, l string) (string, error) {
+	if l == "" {
+		l = drive.FreeLetter()
+	}
+	l, err := dialog.Ask(ctx, title+" setup", "Drive letter. All your services share this drive:", l, false)
+	if err != nil {
+		return "", err
+	}
+	return drive.CleanLetter(l)
+}
+
+// askService asks for each setting in turn; s has the values to start with.
+func askService(ctx context.Context, s drive.Service) (drive.Service, error) {
+	ask := func(prompt, def string) (string, error) { return dialog.Ask(ctx, title+" setup", prompt, def, false) }
+	var err error
+	if s.Host, err = ask("SSH server name (for example login.example.edu):", s.Host); err != nil {
+		return s, err
+	}
+	bastion := "me@bastion.example.edu"
+	if managed.Enterprise { // always the signed-in user
+		s.Jump, bastion = drive.BareJump(s.Jump), "bastion.example.edu"
+	} else {
+		if s.User == "" {
+			s.User = account.Name()
+		}
+		if s.User, err = ask("Your user name on "+strings.TrimSpace(s.Host)+":", s.User); err != nil {
+			return s, err
+		}
+	}
+	if s.Jump, err = ask("Bastion (jump) host, if you must go through one first.\nLeave empty if not (for example "+bastion+"):", s.Jump); err != nil {
+		return s, err
+	}
+	if s.Name == "" {
+		s.Name = drive.DefaultName(s.Host)
+	}
+	if s.Name, err = ask("Service name. It is the name of the folder on the drive (default: the server name):", s.Name); err != nil {
+		return s, err
+	}
+	if s.Root, err = ask("Folder on the server. Leave empty for your home folder (for example /projects/mylab):", s.Root); err != nil {
+		return s, err
+	}
+	if err := useAccount(&s); err != nil {
+		return s, err
+	}
+	return s, s.Clean()
+}
+
+// openDrive shows the folder of a service, or the drive when service is "",
+// in Explorer, Finder or the file manager.
+func (a *app) openDrive(service string) {
 	a.mu.Lock()
 	m := a.m
 	a.mu.Unlock()
@@ -434,11 +1003,11 @@ func (a *app) openDrive() {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("explorer.exe", m.Point+`\`)
+		cmd = exec.Command("explorer.exe", m.Point+`\`+service)
 	case "darwin":
-		cmd = exec.Command("open", m.Point)
+		cmd = exec.Command("open", filepath.Join(m.Point, service))
 	default:
-		cmd = exec.Command("xdg-open", m.Point)
+		cmd = exec.Command("xdg-open", filepath.Join(m.Point, service))
 	}
 	cmd.Start()
 }
@@ -459,6 +1028,11 @@ func (p prompter) Ask(ctx context.Context, q sshx.Question) (string, error) {
 			return "yes", nil
 		}
 		return "", dialog.ErrCanceled
+	}
+	if q.Kind == sshx.AskUsername && managed.Enterprise {
+		if n := account.Name(); n != "" {
+			return n, nil
+		}
 	}
 	prompt := q.Prompt
 	if q.Kind == sshx.AskUsername && prompt == "" {

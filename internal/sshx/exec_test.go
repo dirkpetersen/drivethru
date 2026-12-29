@@ -142,10 +142,10 @@ func TestExecStdinCopierStopsWhenSessionEnds(t *testing.T) {
 	}
 }
 
-// A host whose sshd refuses the sftp subsystem, or accepts it and closes
-// the channel without output (OSU), still serves SFTP when sftp-server is
-// run as a command: Exec replays the client's first bytes to it.
-func TestExecSFTPFallsBackToServerCommand(t *testing.T) {
+// sftp-server is run as a command first (with umask 007), also on a host whose
+// sshd refuses the sftp subsystem, or accepts it and closes the channel
+// without output (OSU).
+func TestExecSFTPRunsServerCommand(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		acceptClose int
@@ -157,7 +157,7 @@ func TestExecSFTPFallsBackToServerCommand(t *testing.T) {
 					if _, err := io.ReadFull(stdin, buf); err != nil {
 						return 1
 					}
-					io.WriteString(stdout, "hi:"+string(buf))
+					io.WriteString(stdout, sftpHello+string(buf))
 					rest, _ := io.ReadAll(stdin)
 					io.WriteString(stdout, "|"+string(rest))
 					return 0
@@ -179,20 +179,70 @@ func TestExecSFTPFallsBackToServerCommand(t *testing.T) {
 				}
 				done <- err
 			}()
-			io.WriteString(inW, "hello")       // consumed by the first attempt, so only the replay can deliver it
-			time.Sleep(200 * time.Millisecond) // later bytes must reach the second attempt
+			io.WriteString(inW, "hello")
+			time.Sleep(200 * time.Millisecond)
 			io.WriteString(inW, "world")
 			inW.Close()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			if out.String() != "hi:hello|world" {
+			if out.String() != sftpHello+"hello|world" {
 				t.Fatalf("got %q", out.String())
 			}
 			execs := srv.Execs()
 			if len(execs) != 1 || execs[0] != sftpServerCommand {
 				t.Fatalf("execs = %q, want exactly %q", execs, sftpServerCommand)
 			}
+		})
+	}
+}
+
+// sftpHello is the start of an SFTP version packet.
+const sftpHello = "\x00\x00\x00\x05\x02"
+
+// An account that may not run commands gets some text for an answer, or
+// none: the text must not reach the client, and the subsystem serves it.
+func TestExecSFTPFallsBackToSubsystem(t *testing.T) {
+	old := sftpAnswerTimeout
+	sftpAnswerTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { sftpAnswerTimeout = old })
+	for name, answer := range map[string]sshtest.Handler{
+		"text": func(_ string, stdin io.Reader, stdout, _ io.Writer) int {
+			io.WriteString(stdout, "This account is currently not available.\n")
+			io.Copy(io.Discard, stdin) // stays until the session is closed
+			return 1
+		},
+		"silent": func(_ string, stdin io.Reader, _, _ io.Writer) int {
+			io.Copy(io.Discard, stdin)
+			return 1
+		},
+		"fails": func(string, io.Reader, io.Writer, io.Writer) int { return 127 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, sock, _ := helperEnv(t, sshtest.Options{User: "alice", Password: "pw", SFTPRoot: t.TempDir(), Commands: map[string]sshtest.Handler{"sh": answer}}, time.Minute)
+			c, err := Connect(context.Background(), "osu", &fakePrompter{answers: map[QuestionKind]string{AskPassword: "pw"}}, ConnectOptions{SocketPath: sock, Spawn: noSpawn})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			inR, inW := io.Pipe()
+			outR, outW := io.Pipe()
+			done := make(chan error, 1)
+			go func() {
+				_, err := Exec(context.Background(), "osu", []string{"-s", "sftp"}, inR, outW, io.Discard, ExecOptions{Connect: ConnectOptions{SocketPath: sock, Spawn: noSpawn}})
+				outW.CloseWithError(err)
+				done <- err
+			}()
+			sc, err := sftp.NewClientPipe(outR, inW)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sc.Getwd(); err != nil {
+				t.Error(err)
+			}
+			inW.Close()
+			sc.Close()
+			<-done
 		})
 	}
 }

@@ -1,0 +1,46 @@
+# Release notes
+
+## v1.0.0
+
+The first production release.
+
+!!! warning "Changes that affect you when you come from v0.0.1"
+    - The downloads are now the **Enterprise edition** and run only on [managed computers](editions.md). They sign in with your user name on the computer.
+    - Your files are now in a folder with the name of the service: `T:\<service>` instead of `T:\`.
+    - You can no longer store new files in your home directory, which is the default folder of a service. Add your project or data folder as a service.
+    - Quit v0.0.1 before you run the new file.
+
+**New**
+
+- One drive for several servers and folders. Add, change and remove services in the menu.
+- The icon shows the state of your files: blue, orange, green, red or gray.
+- [Ransomware warning](ransomware.md): changes stop when files suddenly look encrypted.
+- [Unattended setup](unattended.md) for IT departments.
+- **About DriveThru…** with credits and [upgrade](install.md#upgrade).
+- New files and folders are [not stored in your home directory](cache.md#your-home-directory) on a server; the files there can be edited.
+- Files and folders whose names start with a dot are [hidden](cache.md#hidden-files) on Windows.
+- **Change…** shows all settings of a service in one window.
+- This documentation.
+
+**Better**
+
+- Windows shows the drive as **DriveThru (\\\\sshfs)**.
+- The drive letter defaults to the first free one counting down from `T`.
+- New files on the server are for you and your group only (umask `007`).
+- Users are told to become an administrator before Windows asks for permission to install WinFsp.
+- rclone 1.76.1, and Go 1.27.5 with its latest security fixes.
+
+**Fixed**
+
+- Word opened files read-only on some Windows computers.
+- The dialogs behind the menu did not appear on Windows.
+
+**Known limits**
+
+- The files are not code-signed.
+- The macOS version is tested automatically on a Mac (the drive over SSH, and that each dialog opens), but nobody has used it by hand yet. Please report problems.
+- When you may not change a file on the server, you notice only when the upload fails and the icon turns red.
+
+## v0.0.1
+
+The first version: one SSH folder as a drive.

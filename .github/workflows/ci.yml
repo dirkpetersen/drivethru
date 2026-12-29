@@ -44,9 +44,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet -tags cmount ./...
-      - run: go test ./internal/drive ./internal/winfsp ./internal/icon ./internal/install ./internal/dialog
-      - run: go build -tags cmount -ldflags "-H windowsgui" -o drivethru.exe ./cmd/drivethru
+      - run: ./make.ps1 check
+      - run: ./make.ps1 windows
   mac:
     runs-on: macos-latest
     steps:
@@ -56,3 +55,21 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./... && go test ./internal/...
       - run: make mac
+      - name: Every dialog opens
+        run: go test -count=1 -run TestDialogsOpen -v ./internal/dialog
+        env:
+          DRIVETHRU_DIALOGS: "1"
+      - name: Start sshd and an agent with a key
+        run: |
+          sudo ssh-keygen -A
+          nc -z localhost 22 || sudo /usr/sbin/sshd
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -t ed25519 -N '' -f ~/.ssh/drivethru-ci
+          cat ~/.ssh/drivethru-ci.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          eval "$(ssh-agent -s)" && ssh-add ~/.ssh/drivethru-ci
+          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+      - name: Live test (NFS mount)
+        run: make live TARGET=$USER@localhost
+        env:
+          TMPDIR: /tmp # the helper's socket path may have 104 characters at most

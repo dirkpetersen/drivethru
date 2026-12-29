@@ -35,6 +35,11 @@ func confirm(ctx context.Context, title, msg string) bool {
 	return err == nil
 }
 
+func warn(ctx context.Context, title, msg string) bool {
+	_, err := osa(ctx, `display dialog (system attribute "DT_PROMPT") with title (system attribute "DT_TITLE") buttons {"Yes", "No"} default button "No" cancel button "No" with icon caution`, "DT_TITLE="+title, "DT_PROMPT="+msg)
+	return err == nil
+}
+
 func info(ctx context.Context, title, msg string) {
 	osa(ctx, `display dialog (system attribute "DT_PROMPT") with title (system attribute "DT_TITLE") buttons {"OK"} default button "OK"`, "DT_TITLE="+title, "DT_PROMPT="+msg)
 }
@@ -42,4 +47,44 @@ func info(ctx context.Context, title, msg string) {
 func notice(title, msg string) func() {
 	osa(context.Background(), `display notification (system attribute "DT_PROMPT") with title (system attribute "DT_TITLE")`, "DT_TITLE="+title, "DT_PROMPT="+msg)
 	return func() {}
+}
+
+// editScript (JavaScript for Automation) shows an alert with a text field per
+// value. Its arguments are the title, then label and value of each field.
+const editScript = `ObjC.import('Cocoa');
+function run(argv) {
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  const n = (argv.length - 1) / 2, view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 420, n * 50)), boxes = [];
+  for (let i = 0; i < n; i++) {
+    const y = (n - 1 - i) * 50;
+    const l = $.NSTextField.labelWithString(argv[1 + 2 * i]);
+    l.frame = $.NSMakeRect(0, y + 26, 420, 18);
+    const t = $.NSTextField.alloc.initWithFrame($.NSMakeRect(0, y, 420, 24));
+    t.stringValue = argv[2 + 2 * i];
+    view.addSubview(l); view.addSubview(t); boxes.push(t);
+  }
+  for (let i = 0; i + 1 < n; i++) boxes[i].nextKeyView = boxes[i + 1];
+  const a = $.NSAlert.alloc.init;
+  a.messageText = argv[0];
+  a.addButtonWithTitle('Save'); a.addButtonWithTitle('Cancel');
+  a.accessoryView = view; a.window.initialFirstResponder = boxes[0];
+  app.activateIgnoringOtherApps(true);
+  if (a.runModal != 1000) throw new Error('canceled');
+  return boxes.map(b => b.stringValue.js).join('\n');
+}`
+
+func form(ctx context.Context, title string, fields []Field) ([]string, error) {
+	args := []string{"-l", "JavaScript", "-e", editScript, title}
+	for _, f := range fields {
+		args = append(args, f.Label, f.Value)
+	}
+	out, err := exec.CommandContext(ctx, "osascript", args...).Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrCanceled
+	}
+	return splitForm(string(out), "\n", len(fields))
 }

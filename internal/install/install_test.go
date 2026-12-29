@@ -115,6 +115,9 @@ func TestSelfMacBundle(t *testing.T) {
 	exe := writeExe(t, filepath.Join(app, "Contents", "MacOS", "drivethru-darwin-arm64"), "m1")
 	writeExe(t, filepath.Join(app, "Contents", "Info.plist"), "plist")
 	if err := os.Symlink("MacOS/drivethru-darwin-arm64", filepath.Join(app, "Contents", "link")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("links need Developer Mode or administrator rights on Windows: %v", err)
+		}
 		t.Fatal(err)
 	}
 	r, err := Self(exe, true, nil)

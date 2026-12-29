@@ -241,7 +241,12 @@ func TestDialCapsOfferedKeys(t *testing.T) {
 		t.Errorf("password asked %d times, want 1", n)
 	}
 
-	// Without the cap the tries run out before the password.
+	// Without the cap the tries run out before the password. This test server
+	// counts rejected keys only from the fourth on; sshd counts all of them.
+	srv = sshtest.New(t, sshtest.Options{User: "alice", Password: "pw", AuthorizedKeys: []ssh.PublicKey{last}, MaxAuthTries: 3})
+	if err := os.WriteFile(kh, []byte(srv.KnownHostsLine()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	conn, err := net.Dial("tcp", srv.Addr)
 	if err != nil {
 		t.Fatal(err)

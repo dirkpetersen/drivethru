@@ -36,7 +36,7 @@ func run(out, arch, ver string) error {
 	}
 	var imgs []image.Image
 	for _, n := range []int{16, 24, 32, 48, 64, 128, 256} {
-		imgs = append(imgs, icon.Image(n, true))
+		imgs = append(imgs, icon.Image(n, icon.Blue))
 	}
 	ico, err := winres.NewIconFromImages(imgs)
 	if err != nil {

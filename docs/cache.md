@@ -1,0 +1,65 @@
+# Files and cache
+
+DriveThru keeps the files you open in a cache on your computer. That makes them fast and lets Office work as usual. When you save, the file goes to the cache at once and to the server about 5 seconds later.
+
+## What this means for you
+
+- Opening a file a second time is fast, because it is read from your disk if it has not changed.
+- Only the parts of a file that a program reads are downloaded.
+- Files that others add on the server appear within about a minute.
+- DriveThru does not merge edits. If two people change the same file at the same time, the last save wins.
+- The cache holds ordinary copies of your files. DriveThru does not encrypt them, so use disk encryption (BitLocker, FileVault, LUKS) on laptops.
+
+## Where things are
+
+| What | Windows | macOS | Linux |
+|---|---|---|---|
+| Cache | `%LOCALAPPDATA%\DriveThru` | `~/Library/Caches/DriveThru` | `~/.cache/DriveThru` |
+| Settings | `%APPDATA%\DriveThru\drive.json` | `~/Library/Application Support/DriveThru/drive.json` | `~/.config/DriveThru/drive.json` |
+| Log | `%USERPROFILE%\.local\state\drivethru\drivethru.log` | `~/.local/state/drivethru/drivethru.log` | `~/.local/state/drivethru/drivethru.log` |
+| SSH entries | `%USERPROFILE%\.ssh\config.d\drivethru` | `~/.ssh/config.d/drivethru` | `~/.ssh/config.d/drivethru` |
+
+!!! warning "Do not delete the cache by hand"
+    It can hold saved files that are not on the server yet. Wait until the icon is blue.
+
+## Your home directory
+
+You cannot store new files or folders in your home directory on a server, only open and edit the files that are already there. If you copy something there, it is refused at once and DriveThru tells you why. This also applies to folders inside the home directory.
+
+- **Office works:** the temporary files that Word, Excel and other programs make while they save are allowed. *Save As* with a new name is not.
+- **Renaming and deleting** in the home directory work.
+- **Other folders** are not affected. A link in your home directory that leads to another place on the server, such as `scratch`, accepts files.
+
+Add your project or data folder as a service of its own: choose **Add Service…** and enter its path as the folder.
+
+IT departments can [build DriveThru without this limit](editions.md#home-directory).
+## Hidden files
+
+On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux they are always hidden this way. Nothing changes on the server.
+
+Windows does not let some programs save over a hidden file, on any disk. If a program says *Access is denied* for such a file, save it with another editor.
+
+## Permissions on the server
+
+New files are for you and your group, not for others: umask `007`, which gives `660` for files and `770` for folders. DriveThru sets this on the server. If a server does not allow it, the server's own umask applies.
+
+## Settings in detail
+
+DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vfs-file-caching). The settings are built in; `RCLONE_*` variables and an `rclone.conf` change nothing.
+
+| Setting | Value | Why |
+|---|---|---|
+| `vfs-cache-mode` | `full` | Office opens files for reading and writing at once and saves through a temporary file and a rename. |
+| `vfs-write-back` | `5s` | Saves go to the server 5 seconds after the file is closed. |
+| `vfs-read-ahead` | `16Mi` | Reads ahead when a file is read in order. |
+| `vfs-cache-max-age` | `24h` | Files you used today stay cached. |
+| `vfs-cache-max-size` | `10Gi` | Older files are removed first, never files that wait for their upload. |
+| `vfs-cache-min-free-space` | `2Gi` | Keeps your disk from filling up. |
+| `dir-cache-time` | `1m` | New files on the server show up within a minute. |
+| `vfs-fast-fingerprint` | on | Compares size and time. SFTP checksums would read the whole file. |
+| `network-mode` | on (Windows) | Windows treats the drive as a network drive. |
+| `FileSecurity` | your account (Windows) | Without it, Office can open files read-only. The server still decides what you may change. |
+
+### Speed
+
+With a private test server and 40 ms of network delay, DriveThru read about 35 MB/s, uploaded about 21 MB/s, and opened a 1 MB file for the first time in 0.4 seconds. Larger SFTP packets and parallel uploads made no real difference and parallel reads were slower, so rclone's defaults are used for those. Your speed depends on your network and server.

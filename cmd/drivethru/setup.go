@@ -1,0 +1,218 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/dirkpetersen/drivethru/internal/account"
+	"github.com/dirkpetersen/drivethru/internal/autostart"
+	"github.com/dirkpetersen/drivethru/internal/drive"
+	"github.com/dirkpetersen/drivethru/internal/icon"
+	"github.com/dirkpetersen/drivethru/internal/install"
+	"github.com/dirkpetersen/drivethru/internal/managed"
+	"github.com/dirkpetersen/drivethru/internal/sshconfig"
+	"github.com/dirkpetersen/drivethru/internal/winfsp"
+)
+
+// setup holds the command line options for a service.
+type setup struct {
+	args       []string // as given, for the installed copy
+	unattended bool
+	service    drive.Service
+	letter     string
+}
+
+// parseSetup reads the options. Without --unattended they are the values the
+// add-service questions start with.
+func parseSetup(args []string, stderr io.Writer) (setup, error) {
+	o := setup{args: args}
+	fs := flag.NewFlagSet("drivethru", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.BoolVar(&o.unattended, "unattended", false, "install and set up without any question")
+	fs.StringVar(&o.service.Host, "ssh-server", "", "SSH server `name`")
+	userHelp := "user `name` on the server (default: the signed-in user)"
+	if managed.Enterprise {
+		userHelp = "ignored in the Enterprise edition, which always uses the signed-in user's `name`"
+	}
+	fs.StringVar(&o.service.User, "username", "", userHelp)
+	fs.StringVar(&o.service.Jump, "bastion-host", "", "jump `host` in front of the server")
+	fs.StringVar(&o.service.Name, "service-name", "", "folder `name` on the drive (default: the first part of the server name)")
+	fs.StringVar(&o.service.Root, "folder", "", "`folder` on the server (default: the home folder)")
+	fs.StringVar(&o.letter, "drive-letter", "", "Windows drive `letter` (default: the first free one counting down from T)")
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if fs.NArg() > 0 {
+		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	var err error
+	if o.letter, err = drive.CleanLetter(o.letter); err != nil {
+		return o, err
+	}
+	if o.service.Host == "" {
+		if o.service != (drive.Service{}) {
+			return o, errors.New("--ssh-server is missing")
+		}
+		return o, nil
+	}
+	o.service.User = strings.TrimSpace(o.service.User)
+	if o.service.User == "" {
+		o.service.User = account.Name()
+	}
+	if err := useAccount(&o.service); err != nil {
+		return o, err
+	}
+	return o, o.service.Clean()
+}
+
+// useAccount makes the Enterprise edition sign in as the signed-in user only.
+func useAccount(s *drive.Service) error {
+	if !managed.Enterprise {
+		return nil
+	}
+	n := account.Name()
+	if n == "" {
+		return errors.New("DriveThru could not find out your user name")
+	}
+	s.UseAccount(n)
+	return nil
+}
+
+// apply puts the options into d.
+func (o setup) apply(d *drive.Drive, p sshconfig.Paths) error {
+	if o.letter != "" {
+		d.Letter = o.letter
+	} else if d.Letter == "" {
+		d.Letter = drive.FreeLetter()
+	}
+	if o.service.Host == "" {
+		return nil
+	}
+	old := ""
+	for _, s := range d.Services { // the same name again: replace it
+		if strings.EqualFold(s.Name, o.service.Name) {
+			old = s.Name
+			if s.Host == o.service.Host {
+				o.service.Alias = s.Alias
+			}
+		}
+	}
+	s, err := drive.SetupSSH(p, o.service, d.Others(old))
+	if err != nil {
+		return err
+	}
+	return d.Put(old, s)
+}
+
+// runUnattended installs DriveThru, saves the settings and starts the tray,
+// without any dialog. A tray that is already running reads the new settings
+// by itself. Signing in to the server can still ask the user something.
+func runUnattended(ctx context.Context, o setup, stderr io.Writer) int {
+	err := func() error {
+		if err := managed.Check(ctx); err != nil {
+			return err
+		}
+		d, err := drive.Load()
+		if err != nil && !errors.Is(err, drive.ErrNotSet) {
+			return err
+		}
+		first := errors.Is(err, drive.ErrNotSet)
+		if first && o.service.Host == "" {
+			return errors.New("--ssh-server is missing")
+		}
+		if err := winFspQuiet(ctx); err != nil { // before anything is installed
+			return err
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		r, err := install.Self(exe, true, icon.PNG(256, icon.Blue))
+		if err != nil {
+			return fmt.Errorf("installing: %w", err)
+		}
+		if r.Exe != "" {
+			exe = r.Exe
+		}
+		p, err := sshconfig.DefaultPaths()
+		if err != nil {
+			return err
+		}
+		if err := o.apply(&d, p); err != nil {
+			return err
+		}
+		if err := drive.Save(d); err != nil {
+			return err
+		}
+		if first {
+			if err := autostart.Set(true, exe); err != nil {
+				return fmt.Errorf("turning on start at login: %w", err)
+			}
+		}
+		unlock, err := lockTray()
+		if errors.Is(err, errAlreadyRunning) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		unlock()
+		cmd := exec.Command(exe)
+		if winfsp.Elevated() {
+			// Explorer does not see drives of a program with administrator
+			// rights, so let Explorer start the tray with normal rights.
+			cmd = exec.Command("explorer.exe", exe)
+		}
+		detach(cmd)
+		return cmd.Start()
+	}()
+	if err != nil {
+		report(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// winFspQuiet installs WinFsp when it is missing. Without administrator
+// rights it fails at once: asking for them would show a prompt.
+func winFspQuiet(ctx context.Context) error {
+	if winfsp.Installed() {
+		return nil
+	}
+	if !winfsp.Elevated() {
+		return errors.New("WinFsp is not installed, and installing it needs administrator rights")
+	}
+	dir, err := os.MkdirTemp("", "drivethru-winfsp-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	msi, err := winfsp.Download(ctx, dir)
+	if err != nil {
+		return err
+	}
+	return winfsp.InstallQuiet(ctx, msi)
+}
+
+// report writes err to stderr and to the log: the Windows program has no console.
+func report(stderr io.Writer, err error) {
+	fmt.Fprintf(stderr, "drivethru: %v\n", err)
+	d, derr := stateDir()
+	if derr != nil || os.MkdirAll(d, 0o700) != nil {
+		return
+	}
+	f, ferr := os.OpenFile(filepath.Join(d, "drivethru.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if ferr != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s ERROR : setup: %v\n", time.Now().Format("2006/01/02 15:04:05"), err)
+}

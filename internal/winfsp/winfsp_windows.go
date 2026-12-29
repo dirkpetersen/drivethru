@@ -2,6 +2,7 @@ package winfsp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -36,11 +37,36 @@ func Install(ctx context.Context, msi string) error {
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
 	cmd.Env = append(os.Environ(), "DT_MSI="+msi)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil && !restartNeeded(err) {
 		return fmt.Errorf("WinFsp setup did not finish (administrator rights are needed): %w", err)
 	}
 	if !Installed() {
 		return fmt.Errorf("WinFsp setup ended, but WinFsp is still not found")
+	}
+	return nil
+}
+
+// restartNeeded: Windows Installer succeeded, but wants a restart (3010).
+func restartNeeded(err error) bool {
+	var e *exec.ExitError
+	return errors.As(err, &e) && e.ExitCode() == 3010
+}
+
+// Elevated reports whether this process has administrator rights.
+func Elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+// InstallQuiet runs the MSI without any window. This process must be elevated.
+func InstallQuiet(ctx context.Context, msi string) error {
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, filepath.Join(sys, "msiexec.exe"), "/i", msi, "/qn", "/norestart")
+	if err := cmd.Run(); err != nil && !restartNeeded(err) {
+		return fmt.Errorf("WinFsp setup failed: %w", err)
+	}
+	if !Installed() {
+		return errors.New("WinFsp setup ended, but WinFsp is still not found")
 	}
 	return nil
 }

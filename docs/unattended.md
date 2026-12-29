@@ -1,0 +1,64 @@
+# Unattended setup
+
+With `--unattended`, DriveThru installs itself, saves a service and starts in the tray without showing a window:
+
+```powershell
+drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --service-name hpc --folder /projects/mylab
+```
+
+## Options
+
+| Option | Default |
+|---|---|
+| `--ssh-server` | Required the first time |
+| `--username` | The signed-in user. The Enterprise edition ignores this option. |
+| `--bastion-host` | None |
+| `--service-name` | The first part of the server name. A service with the same name is replaced. |
+| `--folder` | The home folder on the server |
+| `--drive-letter` | The letter DriveThru already uses, otherwise the first free one counting down from `T` |
+
+Run it once per service to set up several. A DriveThru that is already running picks up the change within seconds. Without `--ssh-server`, it only installs the new file and keeps the services.
+
+Without `--unattended`, the same options fill in the setup questions.
+
+## Deploy it
+
+!!! important "Run it as the user, not as SYSTEM"
+    DriveThru is installed per user, in the user's home folder.
+
+1. Install [WinFsp](https://github.com/winfsp/winfsp/releases) first, as an administrator or with your management tool.
+2. Run DriveThru in the context of the user, for example from a logon script.
+
+If WinFsp is missing, DriveThru installs it only when it already has administrator rights. Without them it shows no prompt, changes nothing and ends with exit code 1.
+
+Signing in to the server can still ask the user for a password or a two-factor approval. SSH keys avoid that.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Done |
+| `1` | Failed. The reason is in the [log](cache.md#where-things-are). |
+| `2` | Wrong options |
+
+DriveThru is a windowed program, so PowerShell does not wait for it by itself. This waits for the setup and gets the exit code:
+
+```powershell
+$p = Start-Process .\drivethru-windows-amd64.exe -PassThru -ArgumentList `
+    '--unattended', '--ssh-server', 'login.example.edu', '--service-name', 'hpc'
+$null = $p.Handle   # keeps the exit code available
+$p.WaitForExit()
+$p.ExitCode
+```
+
+!!! warning "Do not use `Start-Process -Wait`"
+    It also waits for the programs that the setup starts. That is the tray, which keeps running, so the command would not end.
+
+## Network access
+
+| To | Why |
+|---|---|
+| Your SSH servers, usually port 22 | Files and sign-in |
+| `api.github.com`, `github.com` and GitHub's download servers | Only to install WinFsp, and when a user opens **About DriveThru…** |
+
+DriveThru sends no usage data.

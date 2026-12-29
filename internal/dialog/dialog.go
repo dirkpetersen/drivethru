@@ -18,8 +18,23 @@ func Ask(ctx context.Context, title, prompt, def string, secret bool) (string, e
 	return ask(ctx, title, prompt, def, secret)
 }
 
+// Field is one line of a Form.
+type Field struct {
+	Label string
+	Value string // the current value
+}
+
+// Form shows all fields in one dialog and returns their new values, in order.
+// (With kdialog, which has no such dialog, it asks for one after the other.)
+func Form(ctx context.Context, title string, fields []Field) ([]string, error) {
+	return form(ctx, title, fields)
+}
+
 // Confirm shows a yes/no question and reports whether the user chose yes.
 func Confirm(ctx context.Context, title, msg string) bool { return confirm(ctx, title, msg) }
+
+// Warn shows a warning as a yes/no question. No is the default.
+func Warn(ctx context.Context, title, msg string) bool { return warn(ctx, title, msg) }
 
 // Info shows a message with an OK button and waits until it is closed.
 func Info(ctx context.Context, title, msg string) { info(ctx, title, msg) }
