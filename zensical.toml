@@ -1,0 +1,95 @@
+# Documentation site: https://dirkpetersen.github.io/drivethru/
+# Preview: pip install zensical, then: zensical serve
+[project]
+site_name = "DriveThru"
+site_description = "Folders on your SSH servers as one drive, on Windows, macOS and Linux."
+site_author = "Dirk Petersen"
+site_url = "https://dirkpetersen.github.io/drivethru/"
+repo_url = "https://github.com/dirkpetersen/drivethru"
+repo_name = "dirkpetersen/drivethru"
+edit_uri = "edit/main/docs/"
+copyright = "DriveThru is released under the MIT License."
+docs_dir = "docs"
+site_dir = "site"
+extra_css = ["stylesheets/extra.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Get started" = [
+    { "Install" = "install.md" },
+    { "Quick start" = "quick-start.md" },
+  ] },
+  { "Use" = [
+    { "Menu and icon" = "using.md" },
+    { "Sign-in" = "sign-in.md" },
+    { "Files and cache" = "cache.md" },
+    { "Ransomware warning" = "ransomware.md" },
+    { "Troubleshooting" = "troubleshooting.md" },
+  ] },
+  { "For IT" = [
+    { "Editions" = "editions.md" },
+    { "Unattended setup" = "unattended.md" },
+  ] },
+  { "Project" = [
+    { "How it works" = "how-it-works.md" },
+    { "Development" = "development.md" },
+    { "Release notes" = "changelog.md" },
+    { "Credits" = "credits.md" },
+  ] },
+]
+
+[project.theme]
+logo = "images/icon-blue.png"
+favicon = "images/icon-blue.png"
+features = [
+  "navigation.instant",
+  "navigation.tabs",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "toc.follow",
+  "content.tabs.link",
+  "content.code.copy",
+  "content.action.edit",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "blue"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "blue"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "blue"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"

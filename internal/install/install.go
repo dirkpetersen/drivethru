@@ -138,6 +138,9 @@ func samePath(a, b string) bool {
 	return a == b
 }
 
+// System reports whether exe is in a folder that IT manages.
+func System(exe string) bool { return systemInstall(exe) }
+
 // systemInstall reports whether exe is in a folder that IT manages: such a
 // copy gets its updates there, so a private copy would hide them.
 func systemInstall(exe string) bool {

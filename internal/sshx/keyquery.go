@@ -506,7 +506,8 @@ func closedEarly(err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) {
 		return true
 	}
-	if errors.Is(err, syscall.Errno(10054)) { // WSAECONNRESET on Windows
+	// WSAECONNABORTED and WSAECONNRESET: Windows reports either one.
+	if errors.Is(err, syscall.Errno(10053)) || errors.Is(err, syscall.Errno(10054)) {
 		return true
 	}
 	msg := err.Error()

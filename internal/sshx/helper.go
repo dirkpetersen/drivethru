@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -1172,6 +1173,9 @@ func execCommand(ctx context.Context, cl *ssh.Client, command string, stdin io.R
 	}
 	defer sess.Close()
 	sess.Stdout, sess.Stderr = stdout, stderr
+	if g, ok := stdout.(*sftpGate); ok {
+		g.onFail(func() { sess.Close() })
+	}
 	in, err := sess.StdinPipe()
 	if err != nil {
 		return 0, err
@@ -1202,19 +1206,22 @@ func execCommand(ctx context.Context, cl *ssh.Client, command string, stdin io.R
 	return 0, err
 }
 
-// sftpServerCommand runs the first sftp-server binary that exists, for hosts
-// whose sshd has no working "sftp" subsystem (a login host that accepts the
-// subsystem request and then closes the channel without a byte, while
-// running /usr/libexec/openssh/sftp-server as a command works). It is
+// sftpServerCommand runs the first sftp-server binary that exists, with
+// umask 007: new files are for the user and the group only. It also serves
+// hosts whose sshd has no working "sftp" subsystem (a login host that accepts
+// the subsystem request and then closes the channel without a byte). It is
 // quoted for the remote login shell (bash, csh, fish) and run by sh.
 var sftpServerCommand = shellQuote([]string{"sh", "-c",
-	`for p in /usr/libexec/openssh/sftp-server /usr/lib/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do [ -x "$p" ] && exec "$p"; done; echo "drivethru: no sftp-server found on this host" >&2; exit 127`})
+	`umask 007; for p in /usr/libexec/openssh/sftp-server /usr/lib/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do [ -x "$p" ] && exec "$p"; done; echo "drivethru: no sftp-server found on this host" >&2; exit 127`})
 
-// execSFTP serves rclone's `-s sftp`: it requests the sftp subsystem and, if
-// that produces no output at all (refused, or accepted and closed at once),
-// replays what the client had sent so far to sftp-server run as a command.
-// stdin is read by a single goroutine so that the abandoned first attempt
-// never swallows bytes meant for the second.
+// sftpAnswerTimeout is how long sftpServerCommand may take to answer.
+var sftpAnswerTimeout = 20 * time.Second
+
+// execSFTP serves rclone's `-s sftp`: it runs sftpServerCommand and, if that
+// does not answer with SFTP (no such program, or the account may not run
+// commands), replays what the client had sent so far to the sftp subsystem,
+// where the server's own umask applies. stdin is read by a single goroutine
+// so that the abandoned first attempt never swallows bytes meant for the second.
 func execSFTP(ctx context.Context, cl *ssh.Client, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	chunks := make(chan []byte, 16)
 	go func() {
@@ -1231,20 +1238,92 @@ func execSFTP(ctx context.Context, cl *ssh.Client, stdin io.Reader, stdout, stde
 		}
 	}()
 	first := &chunkReader{chunks: chunks, stop: make(chan struct{}), record: true}
-	cw := &countWriter{w: stdout}
-	code, err := execSubsystem(ctx, cl, "sftp", first, cw, io.Discard)
+	gate := &sftpGate{w: stdout}
+	late := time.AfterFunc(sftpAnswerTimeout, gate.giveUp)
+	code, err := execCommand(ctx, cl, sftpServerCommand, first, gate, io.Discard)
+	late.Stop()
 	close(first.stop)
-	if ctx.Err() != nil || cw.n > 0 {
+	if ctx.Err() != nil || gate.passed() {
 		return code, err
 	}
-	// Nothing came back: fall back to running sftp-server directly.
 	replay, err := first.replayBytes()
 	if err != nil {
 		return 0, err
 	}
 	second := &chunkReader{chunks: chunks, stop: make(chan struct{}), pending: replay}
 	defer close(second.stop)
-	return execCommand(ctx, cl, sftpServerCommand, second, stdout, stderr)
+	return execSubsystem(ctx, cl, "sftp", second, stdout, stderr)
+}
+
+// sftpGate passes output on to w once it starts with an SFTP version packet
+// (4 bytes length, then type 2). Anything else, such as "This account is not
+// available", is held back and ends the session.
+type sftpGate struct {
+	w     io.Writer
+	mu    sync.Mutex
+	buf   []byte
+	ok    bool
+	bad   bool
+	abort func() // ends the session; set by execCommand
+}
+
+var errNotSFTP = errors.New("the server did not answer with SFTP")
+
+func (g *sftpGate) Write(p []byte) (int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ok {
+		return g.w.Write(p)
+	}
+	if g.bad {
+		return 0, errNotSFTP
+	}
+	g.buf = append(g.buf, p...)
+	if len(g.buf) < 5 {
+		return len(p), nil
+	}
+	if n := binary.BigEndian.Uint32(g.buf); n < 5 || n > 1<<16 || g.buf[4] != 2 {
+		g.fail()
+		return 0, errNotSFTP
+	}
+	g.ok = true
+	if _, err := g.w.Write(g.buf); err != nil {
+		return 0, err
+	}
+	g.buf = nil
+	return len(p), nil
+}
+
+// fail ends the session. The caller holds mu.
+func (g *sftpGate) fail() {
+	g.bad = true
+	if g.abort != nil {
+		go g.abort()
+	}
+}
+
+// giveUp ends the session when no SFTP answer has come yet.
+func (g *sftpGate) giveUp() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.ok && !g.bad {
+		g.fail()
+	}
+}
+
+func (g *sftpGate) passed() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.ok
+}
+
+func (g *sftpGate) onFail(abort func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.abort = abort
+	if g.bad {
+		go abort()
+	}
 }
 
 // chunkReader reads the chunks of a shared stdin. Reads return EOF once stop
@@ -1305,17 +1384,6 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 		}
 	}
 	return n, nil
-}
-
-// countWriter counts the bytes written through it.
-type countWriter struct {
-	w io.Writer
-	n int64
-}
-
-func (c *countWriter) Write(p []byte) (int, error) {
-	c.n += int64(len(p))
-	return c.w.Write(p)
 }
 
 // copyUntil copies src to dst until EOF, an error, or ended is closed. It

@@ -13,12 +13,13 @@ import (
 )
 
 func TestSocketNameCarriesHelperVersion(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	dir := t.TempDir() // absolute on every OS
+	t.Setenv("XDG_RUNTIME_DIR", dir)
 	got, err := SocketPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join("/run/user/1000", "drivethru", "ssh-v"+HelperVersion+".sock")
+	want := filepath.Join(dir, "drivethru", "ssh-v"+HelperVersion+".sock")
 	if got != want {
 		t.Fatalf("SocketPath = %q, want %q", got, want)
 	}

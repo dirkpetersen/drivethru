@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -373,6 +374,9 @@ func TestParseJump(t *testing.T) {
 }
 
 func TestHostKeyFileModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix file modes")
+	}
 	srv := sshtest.New(t, sshtest.Options{User: "alice", Password: "pw"})
 	kh := filepath.Join(t.TempDir(), "sub", "known_hosts")
 	pr := &fakePrompter{answers: map[QuestionKind]string{AskPassword: "pw", AskHostKey: "Y"}}

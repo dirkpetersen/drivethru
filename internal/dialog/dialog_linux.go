@@ -53,6 +53,16 @@ func confirm(ctx context.Context, title, msg string) bool {
 	return err == nil
 }
 
+func warn(ctx context.Context, title, msg string) bool {
+	var err error
+	if tool() == "kdialog" {
+		_, err = run(ctx, "--title", title, "--warningyesno", msg)
+	} else {
+		_, err = run(ctx, "--question", "--no-markup", "--default-cancel", "--icon-name", "dialog-warning", "--title", title, "--text", msg)
+	}
+	return err == nil
+}
+
 func info(ctx context.Context, title, msg string) {
 	if tool() == "kdialog" {
 		run(ctx, "--title", title, "--msgbox", msg)
@@ -72,4 +82,42 @@ func notice(title, msg string) func() {
 		exec.Command("notify-send", title, msg).Run()
 	}
 	return func() {}
+}
+
+// form: zenity cannot fill in the current values, so the labels show them: an
+// empty field keeps its value and "-" clears it.
+func form(ctx context.Context, title string, fields []Field) ([]string, error) {
+	if tool() == "kdialog" {
+		var out []string
+		for _, f := range fields {
+			v, err := ask(ctx, title, f.Label, f.Value, false)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	}
+	const sep = "\x1f"
+	args := []string{"--forms", "--title", title, "--separator", sep, "--text", "Leave a field empty to keep the value in [ ]. Enter - to clear it."}
+	for _, f := range fields {
+		args = append(args, "--add-entry", f.Label+" ["+f.Value+"]")
+	}
+	s, err := run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := splitForm(s, sep, len(fields))
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range out {
+		switch strings.TrimSpace(v) {
+		case "":
+			out[i] = fields[i].Value
+		case "-":
+			out[i] = ""
+		}
+	}
+	return out, nil
 }

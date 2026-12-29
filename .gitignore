@@ -35,4 +35,6 @@ go.work.sum
 
 # Build output
 dist/
+site/
+.cache/
 *.syso

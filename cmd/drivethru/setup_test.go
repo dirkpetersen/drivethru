@@ -1,0 +1,60 @@
+package main
+
+import (
+	"io"
+	"runtime"
+	"testing"
+
+	"github.com/dirkpetersen/drivethru/internal/account"
+	"github.com/dirkpetersen/drivethru/internal/drive"
+	"github.com/dirkpetersen/drivethru/internal/managed"
+	"github.com/dirkpetersen/drivethru/internal/sshconfig"
+)
+
+func TestParseSetup(t *testing.T) {
+	o, err := parseSetup([]string{"--unattended", "--ssh-server", "h.example.edu", "--username=other", "--bastion-host", "root@gate",
+		"--service-name", "lab", "--folder", "/projects/lab", "--drive-letter", "r:"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := drive.Service{Name: "lab", Host: "h.example.edu", User: "other", Jump: "root@gate", Root: "/projects/lab"}
+	if managed.Enterprise {
+		want.User, want.Jump = account.Name(), account.Name()+"@gate"
+	}
+	if !o.unattended || o.letter != "R" || o.service != want {
+		t.Errorf("%+v, want %+v", o, want)
+	}
+	if o, err := parseSetup([]string{"--ssh-server", "h.example.edu"}, io.Discard); err != nil || o.service.Name != "h" || o.service.User != account.Name() {
+		t.Errorf("defaults: %+v %v", o, err)
+	}
+	for _, bad := range [][]string{{"--username", "x"}, {"--nope"}, {"extra"}, {"--ssh-server", "a b"}, {"--drive-letter", "C"}} {
+		if _, err := parseSetup(bad, io.Discard); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestApplySetup(t *testing.T) {
+	p := sshconfig.Paths{SSHDir: t.TempDir()}
+	var d drive.Drive
+	add := func(args ...string) {
+		t.Helper()
+		o, err := parseSetup(args, io.Discard)
+		if err == nil {
+			err = o.apply(&d, p)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("--ssh-server", "a.example.edu")
+	if runtime.GOOS == "windows" && d.Letter == "" {
+		t.Error("no drive letter chosen")
+	}
+	add("--ssh-server", "b.example.edu", "--drive-letter", "Q")
+	add("--ssh-server", "c.example.edu", "--service-name", "A") // replaces a
+	add("--drive-letter", "P")
+	if len(d.Services) != 2 || d.Services[0].Host != "c.example.edu" || d.Services[1].Name != "b" || d.Letter != "P" {
+		t.Errorf("%+v", d)
+	}
+}

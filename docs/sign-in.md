@@ -1,0 +1,25 @@
+# Sign-in
+
+DriveThru has its own SSH client. It does not need an `ssh` program.
+
+## What it tries, in order
+
+1. **Key files:** those named by `IdentityFile` in your SSH config, then `id_ed25519`, `id_ecdsa` and `id_rsa` in `~/.ssh`.
+2. **Your SSH agent:** the Windows OpenSSH agent, or `ssh-agent` on macOS and Linux.
+3. **Password, then two-factor:** DriveThru chooses Duo Push and shows a small window until you approve the request on your phone.
+
+You sign in once per server. All files go through that one connection. Passwords are never written to disk.
+
+## Server fingerprints
+
+At the first contact DriveThru shows the fingerprint of the server and asks you to confirm it. It is then remembered in `~/.ssh/known_hosts`.
+
+## Bastion hosts
+
+If a server can only be reached through another one, enter that one as the **bastion (jump) host**, for example `me@bastion.example.edu`. The Enterprise edition always uses your own user name there too.
+
+## Your SSH config
+
+DriveThru writes its entries to `~/.ssh/config.d/drivethru` and includes that file from `~/.ssh/config`, after making a backup. So `ssh drivethru-<service>` works in a terminal too.
+
+If you already have a `Host` entry for a server, DriveThru uses it and does not change it. You can also enter the name of the entry as the server. If your entry has another user name, DriveThru makes its own entry with the same bastion, port and keys.

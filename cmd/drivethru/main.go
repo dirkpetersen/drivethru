@@ -1,7 +1,9 @@
-// Command drivethru shows a folder on an SSH server as a drive: T: on
-// Windows, /Volumes/<service> on macOS, ~/<service> on Linux.
+// Command drivethru shows folders on SSH servers as one drive, with a folder
+// per service: T: on Windows, /Volumes/drivethru on macOS, ~/drivethru on
+// Linux.
 //
 //	drivethru              install to ~/.local/bin if needed, then run in the tray
+//	drivethru --unattended --ssh-server h ...  the same without questions (see --help)
 //	drivethru ssh-helper   hold the SSH logins (started on demand)
 //	drivethru ssh-exec     relay one SFTP session through the helper (rclone runs it)
 //	drivethru version
@@ -10,6 +12,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -37,12 +40,22 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		return runTray(ctx)
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") && args[0] != "--version" {
+		o, err := parseSetup(args, stderr)
+		switch {
+		case errors.Is(err, flag.ErrHelp):
+			return 0
+		case err != nil:
+			report(stderr, err)
+			return 2
+		case o.unattended:
+			return runUnattended(ctx, o, stderr)
+		}
+		return runTray(ctx, o)
 	}
 	switch args[0] {
 	case "version", "--version":
-		fmt.Fprintf(stdout, "drivethru %s\n", version)
+		fmt.Fprintf(stdout, "drivethru %s\n", versionText())
 		return 0
 	case "ssh-helper":
 		return runHelper(ctx, stderr)
@@ -84,13 +97,13 @@ func runHelper(ctx context.Context, stderr io.Writer) int {
 
 // selfInstall copies the running file to ~/.local/bin. When this copy is
 // not the installed one, it starts the installed one and reports true:
-// the caller then exits.
-func selfInstall(ctx context.Context) bool {
+// the caller then exits. args are passed on.
+func selfInstall(ctx context.Context, args []string) bool {
 	exe, err := os.Executable()
 	if err != nil {
 		return false
 	}
-	r, err := install.Self(exe, true, icon.PNG(256, true))
+	r, err := install.Self(exe, true, icon.PNG(256, icon.Blue))
 	if err != nil {
 		dialog.Info(ctx, title, "DriveThru could not install itself in your .local/bin folder, so it runs from here.\n\n"+err.Error())
 		return false
@@ -107,7 +120,7 @@ func selfInstall(ctx context.Context) bool {
 	if n := r.Notice(); n != "" {
 		dialog.Info(ctx, title, n+"\n\nDriveThru now starts from there. Look for its icon in the "+trayWord()+".")
 	}
-	cmd := exec.Command(r.Exe)
+	cmd := exec.Command(r.Exe, args...)
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		dialog.Info(ctx, title, "DriveThru could not start "+r.Exe+": "+err.Error())

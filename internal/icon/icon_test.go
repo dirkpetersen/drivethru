@@ -7,7 +7,7 @@ import (
 )
 
 func TestICO(t *testing.T) {
-	ico := ICO(32, true)
+	ico := ICO(32, Blue)
 	if len(ico) < 22 || ico[2] != 1 || ico[6] != 32 {
 		t.Fatalf("bad header % x", ico[:22])
 	}

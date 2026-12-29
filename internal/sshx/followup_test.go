@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -245,7 +246,11 @@ func TestConnectDidNotComeUpNamesHelperLog(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", state)
 	// A short folder: macOS limits socket paths to 104 bytes, and its
 	// t.TempDir() paths are longer.
-	dir, err := os.MkdirTemp("/tmp", "dt")
+	parent := "/tmp"
+	if runtime.GOOS == "windows" {
+		parent = "" // its temp folder is short
+	}
+	dir, err := os.MkdirTemp(parent, "dt")
 	if err != nil {
 		t.Fatal(err)
 	}

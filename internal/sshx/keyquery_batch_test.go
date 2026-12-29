@@ -278,7 +278,7 @@ func TestSleepCtx(t *testing.T) {
 }
 
 func TestClosedEarly(t *testing.T) {
-	for _, e := range []error{io.EOF, errors.New("ssh: handshake failed: EOF"), errors.New("read tcp: connection reset by peer"), errors.New("wsarecv: An existing connection was forcibly closed by the remote host."), syscall.Errno(10054)} {
+	for _, e := range []error{io.EOF, errors.New("ssh: handshake failed: EOF"), errors.New("read tcp: connection reset by peer"), errors.New("wsarecv: An existing connection was forcibly closed by the remote host."), syscall.Errno(10053), syscall.Errno(10054)} {
 		if !closedEarly(e) {
 			t.Errorf("%v not seen as closed early", e)
 		}

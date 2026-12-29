@@ -2,6 +2,16 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 PKG := ./cmd/drivethru
+# The Enterprise edition only installs on managed computers. ENTERPRISE=false
+# builds the standard edition, which installs anywhere.
+ENTERPRISE ?= true
+STANDARD := $(filter false,$(ENTERPRISE))
+# New files are not stored in the user's home directory on a server, only
+# edited there. HOME_NO_UPLOAD=false builds without this limit.
+HOME_NO_UPLOAD ?= true
+HOME_UPLOAD := $(filter false,$(HOME_NO_UPLOAD))
+TAGS := $(strip $(if $(STANDARD),standard) $(if $(HOME_UPLOAD),home_upload))
+NAME := drivethru$(if $(STANDARD),-standard)$(if $(HOME_UPLOAD),-home-upload)
 # Windows version resources need dotted numbers: v0.0.1 -> 0.0.1, else 0.0.0.
 WINVER := $(or $(shell echo $(VERSION) | sed -n 's/^v\([0-9][0-9.]*\)$$/\1/p'),0.0.0)
 
@@ -10,33 +20,37 @@ WINVER := $(or $(shell echo $(VERSION) | sed -n 's/^v\([0-9][0-9.]*\)$$/\1/p'),0
 check:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
 	go vet ./...
+	go vet -tags "standard home_upload" ./...
 	GOOS=windows go vet -tags cmount ./...
+	GOOS=windows go vet -tags "cmount standard home_upload" ./...
 	CGO_ENABLED=0 GOOS=darwin go vet ./internal/...
+	CGO_ENABLED=0 GOOS=darwin go vet -tags "standard home_upload" ./internal/...
 	go test ./...
+	go test -tags standard ./cmd/... ./internal/managed
 
 test:
 	go test ./...
 
 # End-to-end mount over SSH, e.g. make live TARGET=$(USER)@localhost
 live:
-	DRIVETHRU_LIVE=$(TARGET) go test -count=1 -run TestLiveMount -v $(PKG)
+	DRIVETHRU_LIVE=$(TARGET) go test -count=1 -run TestLive -v $(PKG)
 
 windows:
 	go run ./cmd/drivethru-winres -arch amd64 -version $(WINVER) -o cmd/drivethru/rsrc_windows_amd64.syso
 	go run ./cmd/drivethru-winres -arch arm64 -version $(WINVER) -o cmd/drivethru/rsrc_windows_arm64.syso
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags cmount -ldflags "$(LDFLAGS) -H windowsgui" -o dist/drivethru-windows-amd64.exe $(PKG)
-	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -tags cmount -ldflags "$(LDFLAGS) -H windowsgui" -o dist/drivethru-windows-arm64.exe $(PKG)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags "cmount $(TAGS)" -ldflags "$(LDFLAGS) -H windowsgui" -o dist/$(NAME)-windows-amd64.exe $(PKG)
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -tags "cmount $(TAGS)" -ldflags "$(LDFLAGS) -H windowsgui" -o dist/$(NAME)-windows-arm64.exe $(PKG)
 
 linux:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/drivethru-linux-amd64 $(PKG)
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/drivethru-linux-arm64 $(PKG)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-linux-amd64 $(PKG)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-linux-arm64 $(PKG)
 
 # macOS needs cgo for the menu bar icon, so it builds on a Mac only.
 mac:
-	CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/drivethru-macos-arm64 $(PKG)
-	CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/drivethru-macos-amd64 $(PKG)
-	lipo -create -output dist/drivethru-macos dist/drivethru-macos-arm64 dist/drivethru-macos-amd64
-	rm dist/drivethru-macos-arm64 dist/drivethru-macos-amd64
+	CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-macos-arm64 $(PKG)
+	CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -tags "$(TAGS)" -ldflags "$(LDFLAGS)" -o dist/$(NAME)-macos-amd64 $(PKG)
+	lipo -create -output dist/$(NAME)-macos dist/$(NAME)-macos-arm64 dist/$(NAME)-macos-amd64
+	rm dist/$(NAME)-macos-arm64 dist/$(NAME)-macos-amd64
 
 clean:
 	rm -rf dist
