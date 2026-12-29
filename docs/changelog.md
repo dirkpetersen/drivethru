@@ -6,6 +6,7 @@
 
 - Point at the green icon to see the progress and the speed of uploads, for example *50%, 12.3 MiB/s* (Windows and macOS).
 - The [cache](cache.md#size-of-the-cache) may use half of the free disk space, instead of always 10 GiB. `--vfs-cache-max-size`, `--vfs-cache-max-age` and `--vfs-cache-min-free-space` set its limits in an [unattended setup](unattended.md#cache).
+- Behind a [bastion host](sign-in.md#bastion-hosts) you type your password once, not once per server.
 - On a Mac, DriveThru now has an icon in the *Applications* folder of your home folder.
 - DriveThru warns before it disconnects while a file is [open for editing](using.md#files-that-are-still-open) (Windows, and Macs with macFUSE).
 
