@@ -32,7 +32,7 @@ With an SSH key there is nothing to do. Otherwise enter your password and approv
     Your files are in `~/drivethru/<service>`.
 
 !!! tip "Wait for blue"
-    Saved files go to the server a few seconds later. When the [icon](using.md#the-color-of-the-icon) is blue, everything is uploaded.
+    Saved files go to the server a few seconds later. When the [icon](using.md#the-color-of-the-icon) is blue, everything is uploaded. If you shut down earlier, you are asked whether you want to wait.
 
 ## Add more servers or folders
 

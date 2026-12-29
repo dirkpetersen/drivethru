@@ -20,6 +20,7 @@ func TestDialogsOpen(t *testing.T) {
 		"form":    func(ctx context.Context) { Form(ctx, "DriveThru", []Field{{"SSH server", "a"}, {"Folder", ""}}) },
 		"confirm": func(ctx context.Context) { Confirm(ctx, "DriveThru", msg) },
 		"warn":    func(ctx context.Context) { Warn(ctx, "DriveThru", msg) },
+		"choose":  func(ctx context.Context) { Choose(ctx, "DriveThru", msg, []string{"a \"b\"", "ü/", "c"}) },
 		"info":    func(ctx context.Context) { Info(ctx, "DriveThru", msg) },
 	} {
 		t.Run(name, func(t *testing.T) {

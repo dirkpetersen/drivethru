@@ -7,6 +7,8 @@ The first line of the menu says what is going on. Details are in the [log](cache
 | First line of the menu | What it means |
 |---|---|
 | *Upload failed, trying again* | The server refused a file or cannot be reached. DriveThru keeps trying. Common reasons: no write permission in that folder, a full disk or quota on the server, or no network. The log names the file. |
+| *No connection to …, trying again* | The network or the VPN is off, or the server is down. DriveThru connects by itself when it is back. See [When the connection is lost](using.md#when-the-connection-is-lost). |
+| *No connection to …* | The server refused the sign-in. Choose the service in the menu, then **Connect again**. |
 | *Not connected: there was a problem* | Choose **Connect** to try again. |
 | *Changes stopped: files look encrypted* | See [Ransomware warning](ransomware.md). |
 | *Connected: …* | One service is missing: it is marked *(not connected)* in the menu. Choose it, then **Connect again**. |
@@ -21,6 +23,14 @@ Windows keeps the name of the drive while a program still uses it. DriveThru tri
 ## "… was not stored" or "access denied" when I copy a file
 
 The folder is in your home directory on the server. See [Your home directory](cache.md#your-home-directory).
+
+## "DriveThru needs the package fuse3" on Linux
+
+The program `fusermount3` is missing. See [what Linux needs](install.md#linux-packages).
+
+## I need an old or deleted file
+
+See [Earlier versions](restore.md).
 
 ## I do not see the icon
 
@@ -45,7 +55,7 @@ Changes made on the server show up within about a minute. If you saved the file 
 
 ## No dialogs on Linux
 
-Install `zenity` or `kdialog`.
+Install `zenity` or `kdialog`. See [what Linux needs](install.md#linux-packages).
 
 ## Questions
 
@@ -58,4 +68,4 @@ Install `zenity` or `kdialog`.
 **Can I work offline?**
 :   No. The drive shows what is on the server.
 
-Still stuck? [Open an issue](https://github.com/dirkpetersen/drivethru/issues). Remove server and file names from the log before you post it.
+Still stuck? Choose [**Report a problem…**](using.md#report-a-problem) in the menu and send the report to your IT support. You can also [open an issue](https://github.com/dirkpetersen/drivethru/issues), but that is public: do not post the report there, or remove the names of servers, users and files first.

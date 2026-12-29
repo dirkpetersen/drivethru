@@ -28,6 +28,10 @@ While changes are stopped, the menu has two more entries:
 - **Review encrypted files…** shows the warning again, so you can still answer *yes*.
 - **Discard waiting changes…** drops everything that has not reached the server, so the server keeps its files. Use it only when the ransomware is gone from the computer. A copy of the discarded changes stays in the `set-aside` folder of the [cache](cache.md#where-things-are) until you delete it.
 
+## Get your files back
+
+If your server keeps snapshots, you can [restore earlier versions](restore.md) of files that were changed before the warning.
+
 ## What counts as encrypted
 
 A file counts when its content looks like random data although
@@ -58,12 +62,12 @@ For IT departments, DriveThru can be one layer of the protection against ransomw
 
 - **Close or restrict SMB** for the same data. While any computer can still reach the share, ransomware can too.
 - **Control access on the SSH server or bastion host**: allow only the users and networks that need it, and require two-factor sign-in. The server cannot tell DriveThru from another SFTP program, and DriveThru does not check whether endpoint security is running.
-- **Keep snapshots or backups** that users cannot change or delete.
+- **Keep snapshots or backups** that users cannot change or delete. Users can then [get files back](restore.md) themselves.
 
 ## Limits
 !!! warning "This limits the damage. It does not replace backups."
     - Up to 4 files can be changed before the warning.
-    - Encryption that leaves the start of a file readable is not noticed, nor are files under 256 bytes.
+    - Encryption that leaves the start of a file readable is not noticed, nor are files under 256 bytes. A few very small files can be missed too.
     - Malware that runs under your account can get around DriveThru, for example by using your SSH keys itself.
 
     Keep snapshots or backups on the server.

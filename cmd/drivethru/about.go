@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"time"
-
-	"fyne.io/systray"
 
 	"github.com/dirkpetersen/drivethru/internal/dialog"
 	"github.com/dirkpetersen/drivethru/internal/drive"
@@ -57,17 +57,14 @@ func (a *app) about() {
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
 	r, err := release.Latest(ctx, repo)
 	cancel()
-	exe, exeErr := os.Executable()
 	news := "\n\n"
 	switch {
 	case err != nil:
 		news += "Could not check for a new version: " + err.Error()
 	case !release.Newer(r.Tag, version):
 		news += "The latest release is " + r.Tag + ". You do not need to upgrade."
-	case !managed.Enterprise || !drive.HomeNoUpload: // the releases have the default options
-		news += "Version " + r.Tag + " is available. Your build has other options than the releases: build it from the source code to upgrade."
-	case exeErr != nil || install.System(exe):
-		news += "Version " + r.Tag + " is available. Your IT department installed DriveThru and upgrades it."
+	case noUpgrade() != "":
+		news += "Version " + r.Tag + " is available. " + noUpgrade()
 	default:
 		if dialog.Confirm(a.ctx, "About "+title, aboutText()+news+"Version "+r.Tag+" is available. Upgrade now?\n\n"+
 			"DriveThru downloads it, disconnects the drive and starts again. Close files that are open on the drive first.") {
@@ -94,7 +91,66 @@ func (a *app) upgrade(r release.Release) {
 	a.mu.Lock()
 	a.restart = exe
 	a.mu.Unlock()
-	systray.Quit()
+	quit()
+}
+
+// noUpgrade says why this copy cannot be upgraded from a release, or "".
+func noUpgrade() string {
+	if !managed.Enterprise || !drive.HomeNoUpload { // the releases have the default options
+		return "Your build has other options than the releases: build it from the source code to upgrade."
+	}
+	if exe, err := os.Executable(); err != nil || install.System(exe) {
+		return "Your IT department installed DriveThru and upgrades it."
+	}
+	return ""
+}
+
+// watchReleases looks for a new version once a day (owner, 2026-12-29). It
+// tells the user once per version; the menu then has an entry for it.
+func (a *app) watchReleases() {
+	if noUpgrade() != "" {
+		return
+	}
+	wait := 2 * time.Minute // signing in comes first
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = 24 * time.Hour
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		r, err := release.Latest(ctx, repo)
+		cancel()
+		if err != nil {
+			wait = time.Hour // no network, maybe
+			continue
+		}
+		if !release.Newer(r.Tag, version) {
+			continue
+		}
+		a.mu.Lock()
+		a.newer = r
+		a.mu.Unlock()
+		a.showServices()
+		if d, err := stateDir(); err != nil || !firstTime(filepath.Join(d, "told-version"), r.Tag) {
+			continue
+		}
+		if dialog.Confirm(a.ctx, title, "DriveThru "+r.Tag+" is available. You have "+version+". Upgrade now?\n\n"+
+			"DriveThru downloads it, disconnects the drive and starts again. Close files that are open on the drive first.\n\n"+
+			"If you choose No, you can upgrade later: choose \"Upgrade to "+r.Tag+"…\" in the menu.") {
+			a.upgrade(r)
+		}
+	}
+}
+
+// firstTime reports whether file does not say tag yet, and writes it there.
+// When it cannot be written the answer is no: better silent than every day.
+func firstTime(file, tag string) bool {
+	if b, err := os.ReadFile(file); err == nil && strings.TrimSpace(string(b)) == tag {
+		return false
+	}
+	return os.WriteFile(file, []byte(tag+"\n"), 0o600) == nil
 }
 
 // installRelease downloads and installs r and returns the installed program.

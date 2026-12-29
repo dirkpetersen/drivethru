@@ -49,6 +49,22 @@
 
     [:lucide-arrow-right: Ransomware warning](ransomware.md)
 
+-   :lucide-history:{ .lg .middle } **Earlier versions**
+
+    ---
+
+    Get back an old or deleted file yourself, if your storage keeps snapshots.
+
+    [:lucide-arrow-right: Earlier versions](restore.md)
+
+-   :lucide-refresh-cw:{ .lg .middle } **Reconnects by itself**
+
+    ---
+
+    After sleep, a new network or a VPN, the drive comes back without a question.
+
+    [:lucide-arrow-right: When the connection is lost](using.md#when-the-connection-is-lost)
+
 -   :lucide-building-2:{ .lg .middle } **Made for organizations**
 
     ---

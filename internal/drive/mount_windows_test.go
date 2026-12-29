@@ -366,3 +366,33 @@ func TestUploadProgress(t *testing.T) {
 		t.Errorf("no progress seen; %d bytes counted", m.f.sent.Load())
 	}
 }
+
+// TestStore: a restored file goes to the drive like any other change.
+func TestStore(t *testing.T) {
+	root := mountLocal(t)
+	m := lastMounted
+	from := filepath.Join(t.TempDir(), "old")
+	if err := os.WriteFile(from, []byte("old version"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "one", "a.txt"), []byte("a much longer new version"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Exists("one/a.txt") || m.Exists("one/b.txt") {
+		t.Error("Exists is wrong")
+	}
+	for _, n := range []string{"a.txt", "b.txt"} {
+		if err := m.Store(from, "one/"+n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Unmount(); err != nil {
+		t.Error(err)
+	}
+	lastMounted = nil
+	for _, n := range []string{"a.txt", "b.txt"} {
+		if b, err := os.ReadFile(filepath.Join(localOne, n)); err != nil || string(b) != "old version" {
+			t.Errorf("%s: %q, %v", n, b, err)
+		}
+	}
+}

@@ -22,6 +22,7 @@ nav = [
     { "Menu and icon" = "using.md" },
     { "Sign-in" = "sign-in.md" },
     { "Files and cache" = "cache.md" },
+    { "Earlier versions" = "restore.md" },
     { "Ransomware warning" = "ransomware.md" },
     { "Troubleshooting" = "troubleshooting.md" },
   ] },

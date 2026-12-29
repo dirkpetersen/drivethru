@@ -43,6 +43,8 @@ This signs in, shows the drive, works on files as Word does (with LibreOffice wh
 | `internal/drive` | Settings, the mount, the cache settings, the ransomware guard |
 | `internal/sshx` | SSH client and helper |
 | `internal/dialog` | Native dialogs for each system |
+| `internal/shutdown` | The question when the computer shuts down during uploads |
+| `internal/mail` | Opens an email draft with a report |
 | `internal/release` | Finds and downloads GitHub releases |
 | `docs` | This site |
 

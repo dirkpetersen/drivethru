@@ -2,7 +2,9 @@ package dialog
 
 import (
 	"context"
+	"html"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -120,4 +122,16 @@ func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func choose(ctx context.Context, title, msg string, items []string) (string, error) {
+	args := []string{"--title", title, "--menu", msg}
+	if tool() != "kdialog" {
+		args = []string{"--list", "--title", title, "--text", html.EscapeString(msg), "--width", "640", "--height", "480",
+			"--hide-header", "--column", "n", "--column", "name", "--hide-column", "1", "--print-column", "1"}
+	}
+	for i, it := range items {
+		args = append(args, strconv.Itoa(i), it)
+	}
+	return run(ctx, args...)
 }

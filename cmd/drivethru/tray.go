@@ -23,6 +23,8 @@ import (
 	"github.com/dirkpetersen/drivethru/internal/drive"
 	"github.com/dirkpetersen/drivethru/internal/icon"
 	"github.com/dirkpetersen/drivethru/internal/managed"
+	"github.com/dirkpetersen/drivethru/internal/release"
+	"github.com/dirkpetersen/drivethru/internal/shutdown"
 	"github.com/dirkpetersen/drivethru/internal/sshconfig"
 	"github.com/dirkpetersen/drivethru/internal/sshx"
 	"github.com/dirkpetersen/drivethru/internal/winfsp"
@@ -37,12 +39,16 @@ type app struct {
 	d       drive.Drive
 	m       *drive.Mounted
 	busy    bool
-	lost    map[string]bool // aliases whose sign-in was lost and could not be renewed
-	problem bool            // the last connect had problems, or the drive stopped
-	closing *drive.Mounted  // being disconnected, maybe still uploading
-	uploads drive.Uploads   // of m or closing
-	left    int             // files that wait for their upload until the next connect
+	lost    map[string]*retry // by alias: sign-ins that were lost and could not be renewed
+	offline *retry            // the drive could not connect because there is no network; nil otherwise
+	newer   release.Release   // a new version the user can upgrade to
+	problem bool              // the last connect had problems, or the drive stopped
+	closing *drive.Mounted    // being disconnected, maybe still uploading
+	uploads drive.Uploads     // of m or closing
+	left    int               // files that wait for their upload until the next connect
 
+	passwords passwords  // for signing in again
+	restoring sync.Mutex // held while earlier versions are on screen
 	first     setup      // command line options for a service to add
 	fskitMu   sync.Mutex // the question about FSKit is on screen
 	macAsked  bool       // the user just chose macFUSE; guarded by busy
@@ -123,13 +129,20 @@ func (a *app) ready() {
 	go (&sshx.Keeper{}).Run(a.ctx)
 	go func() {
 		<-a.ctx.Done()
-		systray.Quit()
+		quit()
 	}()
 	go a.watchUploads()
+	go a.watchReleases()
 	go func() {
 		a.start()
 		a.watch()
 	}()
+}
+
+// quit ends the tray. Nothing asks the user to wait any more.
+func quit() {
+	shutdown.Allow()
+	systray.Quit()
 }
 
 // start loads the settings and connects, or asks for the first service.
@@ -163,7 +176,7 @@ func (a *app) start() {
 	a.d = d
 	a.mu.Unlock()
 	a.showServices()
-	a.connect()
+	a.connectAuto()
 	if a.guard.Held() != nil { // since before a restart
 		go a.warnEncrypted()
 	}
@@ -247,12 +260,15 @@ func (a *app) applyStatus() {
 	l := look{on: on}
 	u := a.uploads
 	l.color, l.text = state(on, held, a.problem || len(a.lost) > 0, u, a.left)
+	gone := a.lostText()
 	a.mu.Unlock()
 	switch {
 	case a.statusText == disconnecting && l.color == icon.Green:
 		l.text = "Disconnecting: u" + l.text[1:]
 	case a.statusText != "":
 		l.text = a.statusText
+	case gone != "" && !held:
+		l.text = gone
 	case on && l.text == "":
 		l.text = "Connected: " + a.label()
 	case l.text == "":
@@ -355,6 +371,11 @@ func (a *app) watchUploads() {
 		a.mu.Lock()
 		a.uploads = u
 		a.mu.Unlock()
+		wait := u.Waiting + u.Active + u.Failing
+		if a.guard.Held() != nil {
+			wait = 0 // waiting does not help
+		}
+		shutdown.Hold(wait)
 		a.menuMu.Lock()
 		a.applyStatus()
 		a.menuMu.Unlock()
@@ -376,7 +397,7 @@ func (a *app) label() string {
 	}
 	var names []string
 	for _, s := range a.m.Services {
-		if !a.lost[s.Alias] {
+		if a.lost[s.Alias] == nil {
 			names = append(names, s.Name)
 		}
 	}
@@ -399,13 +420,14 @@ func (a *app) buildMenu(always bool) {
 	macMount, macWorks := a.d.MacMount, a.m == nil || a.m.MacFUSE
 	if connected {
 		for _, s := range a.m.Services {
-			on[s.Name] = !a.lost[s.Alias]
+			on[s.Name] = a.lost[s.Alias] == nil
 		}
 	}
+	newer := a.newer.Tag
 	a.mu.Unlock()
 	held := a.guard.Held() != nil
 	macFUSE := drive.MacFUSEInstalled()
-	key := fmt.Sprint(connected, on, services, held, macFUSE, macMount, macWorks)
+	key := fmt.Sprint(connected, on, services, held, macFUSE, macMount, macWorks, newer)
 	if a.menuStop != nil {
 		if !always && key == a.menuKey {
 			return
@@ -453,8 +475,9 @@ func (a *app) buildMenu(always bool) {
 		it := systray.AddMenuItem(text, s.Host)
 		if on[s.Name] {
 			onClick(it.AddSubMenuItem("Open", ""), func() { a.openDrive(s.Name) })
+			onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the snapshots of the server"), func() { a.restoreFile(s) })
 		} else if connected {
-			onClick(it.AddSubMenuItem("Connect again", ""), a.reconnect)
+			onClick(it.AddSubMenuItem("Connect again", ""), func() { a.connectService(s) })
 		}
 		onClick(it.AddSubMenuItem("Change…", ""), func() { a.editService(s) })
 		onClick(it.AddSubMenuItem("Remove…", ""), func() { a.removeService(s) })
@@ -491,8 +514,12 @@ func (a *app) buildMenu(always bool) {
 			return
 		}
 		a.disconnect()
-		systray.Quit()
+		quit()
 	})
+	onClick(systray.AddMenuItem("Report a problem…", "Collect details for your IT support"), a.report)
+	if newer != "" {
+		onClick(systray.AddMenuItem("Upgrade to "+newer+"…", "A new version of DriveThru is available"), a.about)
+	}
 	onClick(systray.AddMenuItem("About DriveThru…", "Version, credits and upgrade"), a.about)
 	a.applyStatus()
 }
@@ -529,45 +556,69 @@ func (a *app) end() {
 
 // connect signs in to every service (if needed) and shows the drive. A
 // service that does not work is left out, so the others stay usable.
-func (a *app) connect() {
+func (a *app) connect() { a.connectNow(false) }
+
+// connectAuto is connect without a message when there is no network: it is
+// tried again later.
+func (a *app) connectAuto() { a.connectNow(true) }
+
+func (a *app) connectNow(auto bool) {
 	if !a.begin() {
 		return
 	}
-	a.setProblem(false)
-	problems := a.connectAll()
-	a.setProblem(len(problems) > 0)
+	if !auto {
+		a.setProblem(false)
+	}
+	problems, offline := a.connectAll()
+	a.mu.Lock()
+	a.problem = len(problems) > 0
+	if !offline {
+		a.offline = nil
+	} else {
+		if a.offline == nil {
+			a.offline = &retry{}
+		}
+		a.offline.failed(time.Now())
+	}
+	a.mu.Unlock()
 	a.end()
 	a.setStatus("")
 	a.showServices()
-	if len(problems) > 0 {
-		dialog.Info(a.ctx, title, strings.Join(problems, "\n\n"))
+	if len(problems) == 0 || offline && auto {
+		return
 	}
+	msg := strings.Join(problems, "\n\n")
+	if offline {
+		msg += "\n\nDriveThru keeps trying and connects when the network is back, for example after you start your VPN."
+	}
+	dialog.Info(a.ctx, title, msg)
 }
 
 // connectAll does the work of connect and returns what to tell the user.
-func (a *app) connectAll() (problems []string) {
+// offline means that there is no drive only because of the network.
+func (a *app) connectAll() (problems []string, offline bool) {
 	a.mu.Lock()
 	d, on := a.d, a.m != nil
 	a.mu.Unlock()
 	if on || len(d.Services) == 0 {
-		return nil
+		return nil, false
 	}
 	if err := a.ensureWinFsp(); err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, false
 	}
 	d, err := a.askAccount(d)
 	if canceled(err) {
-		return nil
+		return nil, false
 	}
 	if err == nil {
 		d, err = a.askMacFUSE(d)
 	}
 	if err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, false
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, false
 	}
 	var ready []drive.Service
 	logins := map[string]error{} // by alias: services can share a sign-in
@@ -586,18 +637,22 @@ func (a *app) connectAll() (problems []string) {
 		}
 	}
 	if len(ready) == 0 || a.ctx.Err() != nil {
-		return problems
+		offline = len(logins) > 0
+		for _, err := range logins {
+			offline = offline && errors.Is(err, sshx.ErrUnreachable)
+		}
+		return problems, offline
 	}
 	a.setStatus("Connecting the drive…")
 	m, err := drive.Mount(a.ctx, d, a.guard, ready, func(alias string) []string { return []string{exe, "ssh-exec", alias} })
 	if err != nil {
-		return append(problems, err.Error())
+		return append(problems, err.Error()), false
 	}
 	for name, err := range m.Failed {
 		problems = append(problems, name+": "+err.Error())
 	}
 	a.mu.Lock()
-	a.m, a.lost, a.left = m, map[string]bool{}, 0
+	a.m, a.lost, a.left = m, map[string]*retry{}, 0
 	a.mu.Unlock()
 	asked := a.macAsked
 	a.macAsked = false
@@ -626,7 +681,7 @@ func (a *app) connectAll() (problems []string) {
 			}
 		}
 	}()
-	return problems
+	return problems, false
 }
 
 func (a *app) reconnect() {
@@ -639,15 +694,6 @@ func (a *app) reconnect() {
 
 func canceled(err error) bool {
 	return errors.Is(err, dialog.ErrCanceled) || errors.Is(err, context.Canceled)
-}
-
-// login makes the helper hold a login for alias, asking with dialogs.
-func (a *app) login(alias string) error {
-	cl, err := sshx.Connect(a.ctx, alias, prompter{a}, sshx.ConnectOptions{})
-	if err != nil {
-		return fmt.Errorf("signing in: %w", err)
-	}
-	return cl.Close()
 }
 
 func (a *app) fail(err error) {
@@ -688,7 +734,7 @@ func (a *app) disconnect() {
 		return
 	}
 	a.mu.Lock()
-	a.closing, a.problem, a.lost = m, false, nil
+	a.closing, a.problem, a.lost, a.offline = m, false, nil, nil
 	a.mu.Unlock()
 	a.setStatus(disconnecting)
 	if err := m.Unmount(); err != nil {
@@ -699,25 +745,6 @@ func (a *app) disconnect() {
 	a.mu.Unlock()
 	a.setStatus("")
 	a.showServices()
-}
-
-// watch signs in again when a login was lost (sleep, network change)
-// while the drive is connected. Logins with keys need no questions. It also
-// picks up settings that another DriveThru saved (--unattended).
-func (a *app) watch() {
-	t := time.NewTicker(5 * time.Second)
-	defer t.Stop()
-	for n := 1; ; n++ {
-		select {
-		case <-a.ctx.Done():
-			return
-		case <-t.C:
-		}
-		a.checkSettings()
-		if n%6 == 0 {
-			a.checkLogins()
-		}
-	}
 }
 
 func (a *app) checkSettings() {
@@ -738,60 +765,6 @@ func (a *app) checkSettings() {
 		return
 	}
 	a.use(d)
-}
-
-func (a *app) checkLogins() {
-	a.mu.Lock()
-	m := a.m
-	names := map[string][]string{} // services by alias
-	if m != nil {
-		for _, s := range m.Services {
-			if !a.lost[s.Alias] {
-				names[s.Alias] = append(names[s.Alias], s.Name)
-			}
-		}
-	}
-	a.mu.Unlock()
-	left := len(names)
-	for alias, svcs := range names {
-		cl, err := sshx.ConnectCached(a.ctx, alias, sshx.ConnectOptions{})
-		if err == nil {
-			cl.Close()
-			continue
-		}
-		if !a.begin() {
-			return
-		}
-		a.setStatus("Signing in again…")
-		err = a.login(alias)
-		if err == nil {
-			a.end()
-			a.setStatus("")
-			continue
-		}
-		// One try only: retrying every 30 s would show a dialog every 30 s.
-		a.mu.Lock()
-		same := a.m == m
-		if same {
-			a.lost[alias] = true
-		}
-		a.mu.Unlock()
-		a.end()
-		if !same {
-			return // disconnected meanwhile
-		}
-		left--
-		a.setStatus("")
-		a.showServices()
-		msg := "The connection to " + strings.Join(svcs, ", ") + " was lost and signing in again did not work. "
-		if left == 0 {
-			a.disconnect()
-			a.setProblem(true)
-			dialog.Info(a.ctx, title, msg+"Choose Connect to try again.")
-			return
-		}
-		dialog.Info(a.ctx, title, msg+"Your other services still work. To try again, choose the service in the menu, then Connect again.")
-	}
 }
 
 // askAccount asks once for the user name when this computer does not know it,
@@ -925,9 +898,19 @@ func (a *app) useMacFUSE(on bool) {
 	})
 }
 
-// ensureWinFsp offers to install WinFsp on Windows when it is missing.
+const fuse3Text = "DriveThru needs the package fuse3 to show a drive on Linux. It is not installed (there is no program fusermount3).\n\n" +
+	"Install it, or ask your administrator, then choose Connect:\n\n" +
+	"Debian, Ubuntu: sudo apt install fuse3\nFedora, RHEL, Rocky: sudo dnf install fuse3\nopenSUSE: sudo zypper install fuse3\nArch: sudo pacman -S fuse3"
+
+// ensureWinFsp offers to install WinFsp on Windows when it is missing. On
+// Linux it checks for fuse3, which only an administrator can install.
 func (a *app) ensureWinFsp() error {
 	if winfsp.Installed() {
+		if runtime.GOOS == "linux" {
+			if _, err := exec.LookPath("fusermount3"); err != nil {
+				return errors.New(fuse3Text)
+			}
+		}
 		return nil
 	}
 	if !dialog.Confirm(a.ctx, title, "DriveThru needs WinFsp (free, from winfsp.dev) to show a drive in Windows. It is not installed.\n\n"+
@@ -1270,7 +1253,10 @@ func (a *app) openDrive(service string) {
 }
 
 // prompter answers sign-in questions with dialogs.
-type prompter struct{ a *app }
+type prompter struct {
+	a *app
+	*attempt
+}
 
 func (p prompter) Ask(ctx context.Context, q sshx.Question) (string, error) {
 	t := title + ": " + q.Host
@@ -1297,6 +1283,9 @@ func (p prompter) Ask(ctx context.Context, q sshx.Question) (string, error) {
 	prompt := q.Prompt
 	if q.Kind == sshx.AskUsername && prompt == "" {
 		prompt = "User name:"
+	}
+	if q.Kind == sshx.AskPassword {
+		return p.password(q.Host, func() (string, error) { return dialog.Ask(ctx, t, prompt, "", true) })
 	}
 	return dialog.Ask(ctx, t, prompt, "", !q.Echo)
 }

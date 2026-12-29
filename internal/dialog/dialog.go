@@ -8,6 +8,8 @@ package dialog
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 )
 
 // ErrCanceled means the user closed the dialog or chose Cancel.
@@ -28,6 +30,19 @@ type Field struct {
 // (With kdialog, which has no such dialog, it asks for one after the other.)
 func Form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	return form(ctx, title, fields)
+}
+
+// Choose shows a list and returns the index of the item the user picked.
+func Choose(ctx context.Context, title, msg string, items []string) (int, error) {
+	out, err := choose(ctx, title, msg, items)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || n < 0 || n >= len(items) { // closed without a choice
+		return 0, ErrCanceled
+	}
+	return n, nil
 }
 
 // Confirm shows a yes/no question and reports whether the user chose yes.

@@ -1,12 +1,26 @@
 # Release notes
 
-## Next version
+## v1.2.0
 
 **New**
 
+- [Restore an earlier version](restore.md) of a file, or a deleted file, from the snapshots of your storage system: in the menu of each service. It finds the snapshots of Ceph, NetApp, ZFS and others.
+- DriveThru [reconnects by itself](using.md#when-the-connection-is-lost) after sleep, a network change or a missing VPN, and keeps trying until it works. The drive stays, and you do not type your password again while DriveThru is running.
+- If you [shut down while files are still being uploaded](using.md#when-you-shut-down-too-early), you are asked whether you want to wait.
+- [Report a problem…](using.md#report-a-problem) in the menu makes a file for your IT support and opens an email with it.
+- DriveThru looks for a [new version](install.md#upgrade) once a day and tells you about it. Before, it looked only when you opened **About**.
 - More computers count as [managed](editions.md#what-counts-as-managed): those where Microsoft Defender for Endpoint is running, and Macs with Platform SSO, Jamf or Intune.
 - On Macs without Platform SSO, and on Linux with a local account, DriveThru asks once for your [user name at your organization](editions.md#user-names). Before, it always used the name of your account on the computer. After the upgrade it asks at the first connection.
 - On a Mac where the kernel extension of macFUSE does not work, DriveThru asks whether to use [FSKit](how-it-works.md#macfuse), which may not be mature yet, or NFS. It also asks to upgrade a macFUSE older than 5.5.0.
+
+**Fixed**
+
+- On Linux without the package `fuse3`, DriveThru now says what is missing. The documentation lists [the packages that Linux needs](install.md#linux-packages).
+
+**Good to know**
+
+- After this upgrade you sign in once more.
+- Not tested by hand yet: the questions at shutdown on macOS and Linux, email drafts, and FSKit on a real Mac.
 
 ## v1.1.0
 

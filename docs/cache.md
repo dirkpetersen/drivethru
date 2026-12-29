@@ -7,7 +7,7 @@ DriveThru keeps the files you open in a cache on your computer. That makes them 
 - Opening a file a second time is fast, because it is read from your disk if it has not changed.
 - Only the parts of a file that a program reads are downloaded.
 - Files that others add on the server appear within about a minute.
-- DriveThru does not merge edits. If two people change the same file at the same time, the last save wins.
+- DriveThru does not merge edits. If two people change the same file at the same time, the last save wins. If the storage keeps snapshots, you may find the other one in [Earlier versions](restore.md).
 - The cache holds ordinary copies of your files. DriveThru does not encrypt them, so use disk encryption (BitLocker, FileVault, LUKS) on laptops.
 
 ## Size of the cache
@@ -41,6 +41,7 @@ You cannot store new files or folders in your home directory on a server, only o
 Add your project or data folder as a service of its own: choose **Add Service…** and enter its path as the folder.
 
 IT departments can [build DriveThru without this limit](editions.md#home-directory).
+
 ## Hidden files
 
 On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux they are always hidden this way. Nothing changes on the server.
@@ -53,7 +54,7 @@ New files are for you and your group, not for others: umask `007`, which gives `
 
 ## Settings in detail
 
-DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vfs-file-caching). The settings are built in; `RCLONE_*` variables and an `rclone.conf` change nothing.
+DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vfs-file-caching). The settings are built in; `RCLONE_*` variables and an `rclone.conf` change nothing. IT professionals find every option explained in the documentation of [rclone mount](https://rclone.org/commands/rclone_mount/).
 
 | Setting | Value | Why |
 |---|---|---|
@@ -65,6 +66,7 @@ DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vf
 | `vfs-cache-min-free-space` | `2Gi` | Keeps your disk from filling up. |
 | `dir-cache-time` | `1m` | New files on the server show up within a minute. |
 | `vfs-fast-fingerprint` | on | Compares size and time. SFTP checksums would read the whole file. |
+| `vfs-case-insensitive` | on (Windows, macOS) | rclone's default there: a program that asks for `Report.docx` finds `report.docx`. (`ignore-case` is something else: it only affects rclone's filters.) |
 | `network-mode` | on (Windows) | Windows treats the drive as a network drive. |
 | `FileSecurity` | your account (Windows) | Without it, Office can open files read-only. The server still decides what you may change. |
 

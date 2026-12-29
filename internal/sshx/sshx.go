@@ -220,6 +220,17 @@ var ErrNoKey = errors.New("no usable SSH key to offer")
 // is never overridable from the dialog: the user must fix known_hosts.
 var ErrHostKeyMismatch = errors.New("host key does not match known_hosts")
 
+// ErrUnreachable reports that the network did not lead to the first server, or
+// that the connection broke before anything was asked of the user. Trying
+// again later is safe then: no password and no 2FA push was sent.
+var ErrUnreachable = errors.New("the server cannot be reached")
+
+// unreachable marks err as ErrUnreachable and keeps its text.
+type unreachable struct{ error }
+
+func (u unreachable) Is(target error) bool { return target == ErrUnreachable }
+func (u unreachable) Unwrap() error        { return u.error }
+
 // IsDuoMenu reports whether a keyboard-interactive question is a Duo-style 2FA
 // menu (e.g. "Passcode or option (1-3): "), case-insensitive.
 func IsDuoMenu(question string) bool {
@@ -577,7 +588,12 @@ func login(ctx context.Context, conn net.Conn, addr string, pr Prompter, opts Lo
 					}
 					return nil, deniedError(addr, opts, havePassword, r.err.Error())
 				}
-				return nil, fmt.Errorf("ssh login to %s: %w", addr, r.err)
+				err := fmt.Errorf("ssh login to %s: %w", addr, r.err)
+				var ne net.Error
+				if !kiAttempted.Load() && (hungUp(r.err) || errors.As(r.err, &ne)) {
+					return nil, unreachable{err}
+				}
+				return nil, err
 			}
 			if opts.shared != nil && havePassword {
 				*opts.shared = sharedPassword{user: user, password: password, have: true}
@@ -682,8 +698,12 @@ func shortHost(host string) string {
 // through the previous hop's client.
 func dialHop(ctx context.Context, hops []*ssh.Client, addr string) (net.Conn, error) {
 	if len(hops) == 0 {
-		var d net.Dialer
-		return d.DialContext(ctx, "tcp", addr)
+		d := net.Dialer{Timeout: 20 * time.Second}
+		c, err := d.DialContext(ctx, "tcp", addr)
+		if err != nil && ctx.Err() == nil {
+			return nil, unreachable{err}
+		}
+		return c, err
 	}
 	return hops[len(hops)-1].DialContext(ctx, "tcp", addr)
 }

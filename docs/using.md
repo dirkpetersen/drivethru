@@ -14,8 +14,20 @@ DriveThru has no main window. Everything is in the menu of its icon: in the syst
 
 The first line of the menu says the same in words, for example *Uploading 3 files*. On Windows and macOS, point at the green icon to see the progress and the speed: *Uploading 3 files, 50%, 12.3 MiB/s*. The percentage is for all files that were waiting, by size. While DriveThru disconnects, the icon says that this takes up to 1 minute.
 
-!!! warning "Before you shut down, or open a file on another computer"
+!!! warning "Before you open a file on another computer"
     Wait for blue. Files that were not uploaded stay on your computer and are uploaded the next time DriveThru connects.
+
+## When you shut down too early
+
+If you shut down, restart or log off while files are still being uploaded, you are asked whether you want to wait:
+
+| System | What you see | To wait | To go on |
+|---|---|---|---|
+| Windows | A full screen that names DriveThru and says, for example, *2 files are still uploading* | **Cancel** | **Shut down anyway** |
+| macOS | A question from DriveThru | **Wait** | **Quit Anyway** |
+| Linux | Depends on the desktop, for example a note that DriveThru prevents the shutdown. It needs systemd. | Cancel | Shut down anyway |
+
+If you wait, shut down again when the icon is blue. If you go on, no saved file is lost: the upload continues the next time DriveThru connects. There is no question when the computer goes to sleep, or when the [ransomware warning](ransomware.md) holds the files back.
 
 ## The menu
 
@@ -23,12 +35,14 @@ The first line of the menu says the same in words, for example *Uploading 3 file
 |---|---|
 | **Connect** / **Disconnect** | Shows or removes the drive. Disconnecting waits up to a minute for uploads, not for files that are only being read. |
 | **Open drive** | Opens the drive in the file manager. |
-| *Your services* | Each has **Open**, **Change…** and **Remove…**, and **Connect again** when it is not connected. |
+| *Your services* | Each has **Open**, [**Restore earlier version…**](restore.md), **Change…** and **Remove…**, and **Connect again** when it is not connected. |
 | **Add Service…** | Adds a folder on a server, step by step. |
 | **Change drive letter…** | Windows only. |
 | **Use macFUSE** | Only on a Mac with [macFUSE](how-it-works.md#macfuse). Off means NFS. |
 | **Start when I log in** | On by default. |
 | **Quit DriveThru** | Disconnects and quits. |
+| **Report a problem…** | Makes a [report for your IT support](#report-a-problem). |
+| **Upgrade to …** | Only when there is a [new version](install.md#upgrade). |
 | **About DriveThru…** | Version, credits, and [upgrade](install.md#upgrade). |
 
 **Change…** shows all settings of a service in one window. The drive disconnects for a moment when you save. **Remove…** removes the service from your drive; the files on the server stay.
@@ -43,4 +57,26 @@ Windows and programs that only read files, such as File Explorer, do not hold up
 
 ## When the connection is lost
 
-After sleep or a network change, DriveThru signs in again by itself. With keys you notice nothing. If it cannot sign in, the icon turns red and only the services on that server are affected.
+After sleep, or when you change the network or start a VPN, DriveThru signs in again by itself. You do not have to choose anything.
+
+- **There is no network, or the server cannot be reached:** the icon is red, and the menu says *No connection to hpc, trying again*. DriveThru tries after 10, 20 and 40 seconds, and then every minute, for as long as it takes. After sleep it tries at once. This also works when there was no network yet when DriveThru started.
+- **The drive stays.** Files that you have open keep their data. Saved files wait on your computer and are uploaded later. Files that are not in the cache cannot be opened until the connection is back.
+- **Your password:** with SSH keys there is no question. If you typed a password, DriveThru uses it again, so you do not type it twice. See [Passwords](sign-in.md#passwords). If your server asks for two-factor sign-in, you get a new request on your phone.
+- **The server refuses the sign-in:** DriveThru stops trying and tells you. More tries could lock your account, or send one request after the other to your phone. Choose the service in the menu, then **Connect again**.
+
+If some services connect and others cannot be reached at the start, for example because the VPN is not on yet, DriveThru shows the drive without them. Choose the missing service, then **Connect again**. This removes the drive for a moment.
+
+## Report a problem
+
+**Report a problem…** collects what your IT support needs to help you, in one text file:
+
+- the versions of DriveThru and of the system
+- the state of the drive and the settings
+- a connection test for each service: whether the server, or the bastion host in front of it, answers
+- the end of the [log](cache.md#where-things-are)
+
+The file has names of servers, folders and files, and your user name. It has no passwords, no keys and no contents of files.
+
+DriveThru then opens a new email with the file attached. Add the address of your IT support, write what went wrong, and send it. **Nothing is sent by itself.** This works with classic Outlook on Windows, with Apple Mail and other mail programs on macOS that support it, and with `xdg-email` on Linux.
+
+If DriveThru cannot open an email, for example with the new Outlook or with webmail, it shows you the file in your Downloads folder. Send it as an attachment.

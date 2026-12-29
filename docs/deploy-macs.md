@@ -93,6 +93,6 @@ DriveThru is a single program file, not an installer package or an app. So it ca
 
 ## Updates and problems
 
-- **Updates:** Users can update in [About DriveThru…](install.md#upgrade). Or run the script again with the new version. A DriveThru that is running stays at the old version until the user quits it or logs in again.
+- **Updates:** DriveThru tells users about a new version and offers to [upgrade](install.md#upgrade). Or run the script again with the new version. A DriveThru that is running stays at the old version until the user quits it or logs in again.
 - **Exit code:** `0` is success. With `1`, the output of the script has the reason, and so does the [log](cache.md#where-things-are) of the user if DriveThru itself failed.
 - **"This is the Enterprise edition…":** DriveThru found [no sign](editions.md#what-counts-as-managed) that the Mac is managed.
