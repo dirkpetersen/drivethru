@@ -61,6 +61,20 @@ jobs:
         run: go test -count=1 -run TestDialogsOpen -v ./internal/dialog
         env:
           DRIVETHRU_DIALOGS: "1"
+      - name: Deployment script in the docs (this Mac has no MDM, so DriveThru must refuse, as the user)
+        run: |
+          awk '/^```sh$/{p=1;next} /^```$/{if(p)exit} p' docs/deploy-macs.md > /tmp/deploy.sh
+          log=~/.local/state/drivethru/drivethru.log
+          for as in "sudo" ""; do
+            rm -f "$log"
+            if $as sh /tmp/deploy.sh > /tmp/deploy.out 2>&1; then cat /tmp/deploy.out; echo "not refused"; exit 1; fi
+            cat /tmp/deploy.out
+            grep -q "drivethru-macos: OK" /tmp/deploy.out
+            grep -q "Enterprise edition" /tmp/deploy.out
+            grep -q "Enterprise edition" "$log"
+            test "$(stat -f %Su "$log")" = "$USER"
+          done
+          ! ls -d /private/tmp/drivethru.* 2>/dev/null
       - name: Start sshd and an agent with a key
         run: |
           sudo ssh-keygen -A

@@ -14,7 +14,7 @@ Everything else is the same.
 | System | Managed means |
 |---|---|
 | Windows | Joined to an Active Directory domain or to Entra ID. A personal PC with only a work account added does not count. |
-| macOS | Enrolled in device management (MDM) |
+| macOS | Enrolled in mobile device management (MDM), for example Jamf or Intune. See [how to check a Mac](deploy-macs.md#before-you-start). |
 | Linux | Joined to a domain with `realmd` |
 
 Any organization counts, not one in particular. The check runs at every start, before anything is installed.

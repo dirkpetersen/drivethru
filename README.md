@@ -112,7 +112,7 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | `--vfs-cache-min-free-space` | `2G` |
 | `--no-mac-fuse` | off: on a Mac, macFUSE is used when it is installed. With this option DriveThru uses NFS. |
 
-It installs DriveThru, saves the service and starts the tray without showing any window. A DriveThru that is already running picks up the change within seconds. Run it as the user who will use the drive, not as SYSTEM. Signing in to the server can still ask for a password or a two-factor approval.
+It installs DriveThru, saves the service and starts the tray without showing any window. A DriveThru that is already running picks up the change within seconds. Run it as the user who will use the drive, not as SYSTEM. Signing in to the server can still ask for a password or a two-factor approval. For Jamf and Intune, see [Deploy on Macs](https://dirkpetersen.github.io/drivethru/deploy-macs/).
 
 If WinFsp is missing it is installed too, which needs administrator rights. Without them the command ends silently and changes nothing. The exit code is 0 for success, 1 for a failure and 2 for wrong options; the reason is in the log. The [documentation](https://dirkpetersen.github.io/drivethru/unattended/) shows how to get the exit code in PowerShell (not with `Start-Process -Wait`, which would also wait for the tray).
 

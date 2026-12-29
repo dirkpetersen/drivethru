@@ -28,6 +28,7 @@ nav = [
   { "For IT" = [
     { "Editions" = "editions.md" },
     { "Unattended setup" = "unattended.md" },
+    { "Deploy on Macs" = "deploy-macs.md" },
   ] },
   { "Project" = [
     { "How it works" = "how-it-works.md" },

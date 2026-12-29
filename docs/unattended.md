@@ -49,6 +49,8 @@ A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values 
 
 If WinFsp is missing, DriveThru installs it only when it already has administrator rights. Without them it shows no prompt, changes nothing and ends with exit code 1.
 
+**On Macs**, use the script in [Deploy on Macs](deploy-macs.md), with Jamf, Intune or another management system.
+
 On a Mac, nobody is asked about macFUSE. When it is installed but does not work, for example because its kernel extension is not allowed, DriveThru uses NFS. The FSKit mode of macFUSE is not supported. Read [the warning about shared Macs](how-it-works.md#shared-macs) first.
 
 Signing in to the server can still ask the user for a password or a two-factor approval. SSH keys avoid that.
