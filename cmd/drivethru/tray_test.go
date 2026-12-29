@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dirkpetersen/drivethru/internal/drive"
@@ -38,5 +39,35 @@ func TestTypedYes(t *testing.T) {
 		if typedYes(s) != want {
 			t.Errorf("%q: %v", s, !want)
 		}
+	}
+}
+
+func TestTooltip(t *testing.T) {
+	for want, tc := range map[string]struct {
+		l look
+		u drive.Uploads
+	}{
+		"DriveThru: Uploading 3 files, 50%, 12.3 MiB/s":                                  {look{color: icon.Green, text: "Uploading 3 files"}, drive.Uploads{Active: 1, Waiting: 2, Percent: 50, Speed: 12.3 * (1 << 20)}},
+		"DriveThru: Uploading 1 file, 0%":                                                {look{color: icon.Green, text: "Uploading 1 file"}, drive.Uploads{Active: 1}},
+		"DriveThru: Disconnecting… takes up to 1 min":                                    {look{color: icon.Gray, text: disconnecting}, drive.Uploads{}},
+		"DriveThru: Disconnecting: uploading 3 files, 50%, 2.0 MiB/s, takes up to 1 min": {look{color: icon.Green, text: "Disconnecting: uploading 3 files"}, drive.Uploads{Active: 3, Percent: 50, Speed: 2 << 20}},
+		"DriveThru: Waiting to upload 1 file":                                            {look{color: icon.Orange, text: "Waiting to upload 1 file"}, drive.Uploads{Waiting: 1}},
+	} {
+		if got := tooltip(tc.l, tc.u); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	if got := tooltip(look{text: strings.Repeat("ä", 300)}, drive.Uploads{}); len([]rune(got)) != 127 {
+		t.Errorf("%d characters", len([]rune(got)))
+	}
+}
+
+func TestEditingText(t *testing.T) {
+	if s := editingText([]string{"lab/a.docx"}); !strings.Contains(s, "\nlab/a.docx\n") || strings.Contains(s, "more") {
+		t.Error(s)
+	}
+	many := strings.Split(strings.Repeat("x ", 12), " ")[:12]
+	if s := editingText(many); strings.Count(s, "\nx") != 10 || !strings.Contains(s, "and 2 more") {
+		t.Error(s)
 	}
 }

@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"fyne.io/systray"
 
@@ -56,6 +58,7 @@ type app struct {
 	status, toggle, open *systray.MenuItem
 	statusText           string
 	shown                look               // what the icon and the status line show
+	tip                  string             // the tooltip
 	menuKey              string             // the services the menu shows
 	menuStop             context.CancelFunc // ends the click handlers
 
@@ -137,7 +140,7 @@ func (a *app) start() {
 			a.rebuildMenu()
 		}
 		a.mu.Lock()
-		a.d.MacMount = a.first.macMount
+		a.first.options(&a.d)
 		a.mu.Unlock()
 		go a.addService()
 		return
@@ -145,9 +148,11 @@ func (a *app) start() {
 	if err == nil {
 		d, err = enforceAccount(d)
 	}
-	if m := a.first.macMount; err == nil && m != "" && m != d.MacMount {
-		d.MacMount = m
-		err = drive.Save(d)
+	if err == nil {
+		old := d
+		if a.first.options(&d); !reflect.DeepEqual(d, old) {
+			err = drive.Save(d)
+		}
 	}
 	if err != nil {
 		dialog.Info(a.ctx, title, err.Error())
@@ -239,9 +244,12 @@ func (a *app) applyStatus() {
 	a.mu.Lock()
 	on, held := a.m != nil, a.guard.Held() != nil
 	l := look{on: on}
-	l.color, l.text = state(on, held, a.problem || len(a.lost) > 0, a.uploads, a.left)
+	u := a.uploads
+	l.color, l.text = state(on, held, a.problem || len(a.lost) > 0, u, a.left)
 	a.mu.Unlock()
 	switch {
+	case a.statusText == disconnecting && l.color == icon.Green:
+		l.text = "Disconnecting: u" + l.text[1:]
 	case a.statusText != "":
 		l.text = a.statusText
 	case on && l.text == "":
@@ -249,12 +257,15 @@ func (a *app) applyStatus() {
 	case l.text == "":
 		l.text = "Not connected"
 	}
+	if tip := tooltip(l, u); tip != a.tip {
+		a.tip = tip
+		systray.SetTooltip(tip)
+	}
 	if l == a.shown {
 		return
 	}
 	a.shown = l
 	a.status.SetTitle(l.text)
-	systray.SetTooltip(title + ": " + l.text)
 	systray.SetIcon(trayIcon(l.color))
 	if on {
 		a.toggle.SetTitle("Disconnect")
@@ -263,6 +274,31 @@ func (a *app) applyStatus() {
 		a.toggle.SetTitle("Connect")
 		a.open.Disable()
 	}
+}
+
+// disconnecting is the status text while a drive is being removed.
+const disconnecting = "Disconnecting…"
+
+// tooltip is the text at the icon. While files are uploaded it shows the
+// progress. Windows shows 127 characters at most.
+func tooltip(l look, u drive.Uploads) string {
+	s := title + ": " + l.text
+	if l.color == icon.Green {
+		s += fmt.Sprintf(", %d%%", u.Percent)
+		if u.Speed > 0 {
+			s += fmt.Sprintf(", %.1f MiB/s", u.Speed/(1<<20))
+		}
+	}
+	switch { // see uploadWait in internal/drive
+	case l.text == disconnecting:
+		s += " takes up to 1 min"
+	case strings.HasPrefix(l.text, "Disconnecting"):
+		s += ", takes up to 1 min"
+	}
+	if r := utf16.Encode([]rune(s)); len(r) > 127 {
+		s = string(utf16.Decode(r[:126])) + "…"
+	}
+	return s
 }
 
 // state picks the icon color, and the status text if there is something to
@@ -447,6 +483,9 @@ func (a *app) buildMenu(always bool) {
 		}
 	})
 	onClick(systray.AddMenuItem("Quit DriveThru", "Disconnect and quit"), func() {
+		if !a.mayDisconnect() {
+			return
+		}
 		a.disconnect()
 		systray.Quit()
 	})
@@ -459,7 +498,9 @@ func (a *app) toggleDrive() {
 	on := a.m != nil
 	a.mu.Unlock()
 	if on {
-		a.disconnect()
+		if a.mayDisconnect() {
+			a.disconnect()
+		}
 		return
 	}
 	a.connect()
@@ -574,6 +615,9 @@ func (a *app) connectAll() (problems []string) {
 }
 
 func (a *app) reconnect() {
+	if !a.mayDisconnect() {
+		return
+	}
 	a.disconnect()
 	a.connect()
 }
@@ -599,6 +643,29 @@ func (a *app) fail(err error) {
 	dialog.Info(a.ctx, title, err.Error())
 }
 
+// mayDisconnect asks the user when files on the drive are open for editing.
+// Files that are only being read, for example by Explorer, do not matter.
+func (a *app) mayDisconnect() bool {
+	a.mu.Lock()
+	m := a.m
+	a.mu.Unlock()
+	if m == nil {
+		return true
+	}
+	files := m.Editing()
+	return len(files) == 0 || dialog.Warn(a.ctx, title, editingText(files))
+}
+
+func editingText(files []string) string {
+	const most = 10
+	list := files
+	if len(files) > most {
+		list = append(slices.Clone(files[:most]), fmt.Sprintf("and %d more", len(files)-most))
+	}
+	return "These files on the drive are open for editing:\n\n" + strings.Join(list, "\n") + "\n\n" +
+		"Choose No, then save and close them first. If you disconnect now, you can lose changes that you have not saved.\n\nDisconnect anyway?"
+}
+
 // disconnect removes the drive. Files saved just before are uploaded first.
 func (a *app) disconnect() {
 	m := a.takeDrive()
@@ -608,7 +675,7 @@ func (a *app) disconnect() {
 	a.mu.Lock()
 	a.closing, a.problem, a.lost = m, false, nil
 	a.mu.Unlock()
-	a.setStatus("Disconnecting…")
+	a.setStatus(disconnecting)
 	if err := m.Unmount(); err != nil {
 		dialog.Info(a.ctx, title, "Disconnecting the drive failed: "+err.Error())
 	}
@@ -852,6 +919,9 @@ func (a *app) discardChanges() {
 
 // change applies edit to the drive settings, saves them and connects again.
 func (a *app) change(edit func(*drive.Drive) error) {
+	if !a.mayDisconnect() {
+		return
+	}
 	if !a.begin() {
 		dialog.Info(a.ctx, title, "DriveThru is still connecting. Wait until it is finished, then try again.")
 		return

@@ -18,6 +18,7 @@ import (
 type fuseFS struct {
 	*cmount.FS
 	r     *homeRule
+	open  *openFiles
 	ready chan struct{}
 	gone  chan struct{}
 	once  sync.Once
@@ -31,7 +32,30 @@ func (f *fuseFS) CreateEx(name string, mode uint32, fi *fuse.FileInfo_t) int {
 		fi.Fh = ^uint64(0)
 		return -fuse.EACCES
 	}
-	return f.FS.CreateEx(name, mode, fi)
+	errc := f.FS.CreateEx(name, mode, fi)
+	if errc == 0 {
+		f.open.add(fi.Fh, name)
+	}
+	return errc
+}
+
+func (f *fuseFS) OpenEx(name string, fi *fuse.FileInfo_t) int {
+	errc := f.FS.OpenEx(name, fi)
+	if errc == 0 && fi.Flags&fuse.O_ACCMODE != fuse.O_RDONLY {
+		f.open.add(fi.Fh, name)
+	}
+	return errc
+}
+
+func (f *fuseFS) Open(name string, flags int) (int, uint64) {
+	fi := fuse.FileInfo_t{Flags: flags}
+	return f.OpenEx(name, &fi), fi.Fh
+}
+
+func (f *fuseFS) Release(name string, fh uint64) int {
+	errc := f.FS.Release(name, fh)
+	f.open.remove(fh) // after it is in the upload queue
+	return errc
 }
 
 func (f *fuseFS) Create(name string, flags int, mode uint32) (int, uint64) {
@@ -57,7 +81,11 @@ func (f *fuseFS) Rename(from, to string) int {
 	if !f.r.rename(from, to) {
 		return -fuse.EACCES
 	}
-	return f.FS.Rename(from, to)
+	errc := f.FS.Rename(from, to)
+	if errc == 0 {
+		f.open.rename(from, to)
+	}
+	return errc
 }
 
 func (f *fuseFS) Unlink(name string) int {
@@ -68,7 +96,12 @@ func (f *fuseFS) Unlink(name string) int {
 // newHost prepares v for mounting, like rclone's cmount, but with r.
 func newHost(r *homeRule, v *vfs.VFS, opt *mountlib.Options) (*fuseFS, *fuse.FileSystemHost) {
 	r.attach(v)
-	f := &fuseFS{FS: cmount.NewFS(v, opt), r: r, ready: make(chan struct{}), gone: make(chan struct{})}
+	open := &openFiles{}
+	if g, ok := v.Fs().(*guardedFs); ok {
+		open = &g.open
+	}
+	open.use()
+	f := &fuseFS{FS: cmount.NewFS(v, opt), r: r, open: open, ready: make(chan struct{}), gone: make(chan struct{})}
 	host := fuse.NewFileSystemHost(f)
 	host.SetCapReaddirPlus(true) // WinFsp only
 	host.SetCapCaseInsensitive(v.Fs().Features().CaseInsensitive)

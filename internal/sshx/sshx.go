@@ -131,6 +131,19 @@ type LoginOptions struct {
 	// for the passphrase of an encrypted key (AskKeyPassphrase). Dial sets it
 	// from KeyOnlyHosts.
 	KeyOnly bool
+
+	// shared is the password of this ProxyJump chain (dialChain); nil: none.
+	shared *sharedPassword
+}
+
+// sharedPassword lets the hops of one ProxyJump chain use the same password,
+// so the user types it once (owner, 2026-12-29). It holds a password that a
+// server accepted, only in memory and only while the chain is dialed, and it
+// goes only to hosts of the chain with the same user name.
+type sharedPassword struct {
+	user, password string
+	have           bool
+	used           bool // the login that runs now took it
 }
 
 // HostLogin is one host's own 2FA text (LoginOptions.Hosts).
@@ -351,6 +364,11 @@ func login(ctx context.Context, conn net.Conn, addr string, pr Prompter, opts Lo
 		if havePassword {
 			return password, nil
 		}
+		if s := opts.shared; s != nil && s.have && s.user == user {
+			s.used = true
+			password, havePassword = s.password, true
+			return password, nil
+		}
 		p, err := ask(AskPassword, "Password for "+user+"@"+host+":", false)
 		if err != nil {
 			return "", setCause(err)
@@ -560,6 +578,9 @@ func login(ctx context.Context, conn net.Conn, addr string, pr Prompter, opts Lo
 					return nil, deniedError(addr, opts, havePassword, r.err.Error())
 				}
 				return nil, fmt.Errorf("ssh login to %s: %w", addr, r.err)
+			}
+			if opts.shared != nil && havePassword {
+				*opts.shared = sharedPassword{user: user, password: password, have: true}
 			}
 			return r.client, nil
 		case m := <-sig:
@@ -808,7 +829,8 @@ func appendKnownHost(path, line string) error {
 // 2FA) gets its turn. OpenSSH has the same limit but sends only the keys the
 // user lists; drivethru may be pointed at a config with many. The
 // returned client is for the final host; closing it closes the intermediate
-// hops too.
+// hops too. A password that one hop accepted is used for the later hops with
+// the same user name (sharedPassword).
 func Dial(ctx context.Context, p sshconfig.Paths, alias string, pr Prompter, opts LoginOptions) (*ssh.Client, error) {
 	hops, _, err := dialChain(ctx, p, alias, pr, opts, false)
 	if err != nil {
@@ -844,6 +866,7 @@ func dialChain(ctx context.Context, p sshconfig.Paths, alias string, pr Prompter
 	if opts.KnownHosts == "" {
 		opts.KnownHosts = filepath.Join(p.SSHDir, "known_hosts")
 	}
+	opts.shared = &sharedPassword{}
 	var hops []*ssh.Client
 	closeAll := func() {
 		for i := len(hops) - 1; i >= 0; i-- {
@@ -896,7 +919,10 @@ func dialChain(ctx context.Context, p sshconfig.Paths, alias string, pr Prompter
 			o.User = h.user
 		case cfg.User != "":
 			o.User = cfg.User
+		case o.User == "" && len(hops) > 0:
+			o.User = hops[len(hops)-1].User() // as answered for the hop before
 		}
+		o.shared.used = false
 		conn, err := dialHop(ctx, hops, addr)
 		if err != nil {
 			closeAgent()
@@ -911,6 +937,16 @@ func dialChain(ctx context.Context, p sshconfig.Paths, alias string, pr Prompter
 			// The server gave up on the keys before password + 2FA got a turn
 			// (a low MaxAuthTries): dial this hop again without any key.
 			o.Signers = nil
+			if conn, err = dialHop(ctx, hops, addr); err != nil {
+				closeAgent()
+				closeAll()
+				return nil, hopSpec{}, fmt.Errorf("connecting to %s: %w", addr, err)
+			}
+			c, err = Login(ctx, conn, addr, pr, o)
+		}
+		if err != nil && o.shared.used && errors.Is(err, ErrPasswordRejected) {
+			// This host has another password than the hop before: ask for it.
+			*o.shared = sharedPassword{}
 			if conn, err = dialHop(ctx, hops, addr); err != nil {
 				closeAgent()
 				closeAll()

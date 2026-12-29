@@ -80,6 +80,9 @@ func (a *app) about() {
 
 // upgrade installs release r in place of this program and restarts.
 func (a *app) upgrade(r release.Release) {
+	if !a.mayDisconnect() {
+		return
+	}
 	a.setStatus("Downloading DriveThru " + r.Tag + "…")
 	exe, err := installRelease(a.ctx, r)
 	if err != nil {

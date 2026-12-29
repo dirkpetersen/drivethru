@@ -30,6 +30,7 @@ type setup struct {
 	service    drive.Service
 	letter     string
 	macMount   string // drive.MacNFS, drive.MacFUSE or "" when not given
+	cache      drive.CacheLimits
 }
 
 // parseSetup reads the options. Without --unattended they are the values the
@@ -49,6 +50,9 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	fs.StringVar(&o.service.Name, "service-name", "", "folder `name` on the drive (default: the first part of the server name)")
 	fs.StringVar(&o.service.Root, "folder", "", "`folder` on the server (default: the home folder)")
 	fs.StringVar(&o.letter, "drive-letter", "", "Windows drive `letter` (default: the first free one counting down from T)")
+	fs.StringVar(&o.cache.MaxSize, "vfs-cache-max-size", "", "largest `size` of the cache on this computer, for example 20G (default: auto, half of the free disk space)")
+	fs.StringVar(&o.cache.MaxAge, "vfs-cache-max-age", "", "`time` after which files not used are removed from the cache, for example 12h or 7d (default: 24h)")
+	fs.StringVar(&o.cache.MinFree, "vfs-cache-min-free-space", "", "free disk space the cache leaves, a `size` such as 5G (default: 2G)")
 	noMacFUSE := fs.Bool("no-mac-fuse", false, "on a Mac, do not use macFUSE when it is installed")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -63,6 +67,9 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	})
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if err := o.cache.Clean(); err != nil {
+		return o, err
 	}
 	var err error
 	if o.letter, err = drive.CleanLetter(o.letter); err != nil {
@@ -97,20 +104,24 @@ func useAccount(s *drive.Service) error {
 	return nil
 }
 
-// apply puts the options into d.
+// options puts the options that are not about a service into d.
+func (o setup) options(d *drive.Drive) {
+	if runtime.GOOS == "darwin" && o.macMount != "" {
+		d.MacMount = o.macMount
+	}
+	d.Cache.Update(o.cache)
+}
+
+// apply puts all options into d.
 func (o setup) apply(d *drive.Drive, p sshconfig.Paths) error {
 	if o.letter != "" {
 		d.Letter = o.letter
 	} else if d.Letter == "" {
 		d.Letter = drive.FreeLetter()
 	}
-	if runtime.GOOS == "darwin" {
-		switch {
-		case o.macMount != "":
-			d.MacMount = o.macMount
-		case o.unattended && d.MacMount == "": // never ask
-			d.MacMount = drive.MacFUSE
-		}
+	o.options(d)
+	if runtime.GOOS == "darwin" && o.unattended && d.MacMount == "" { // never ask
+		d.MacMount = drive.MacFUSE
 	}
 	if o.service.Host == "" {
 		return nil

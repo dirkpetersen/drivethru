@@ -34,7 +34,9 @@ import (
 //   - vfs_fast_fingerprint: sftp hashes need a full read of the file.
 //   - dir_cache_time 1m: sftp cannot report changes, so new files on the
 //     server show up within a minute.
-//   - cache keeps files 24h, up to 10 GiB, and leaves 2 GiB free on the disk.
+//   - cache keeps files 24h, and leaves 2 GiB free on the disk. Its size is half
+//     of the free disk space (autoCacheSize); 10 GiB is for when that is unknown.
+//     The user can set all three (CacheLimits).
 //   - vfs_write_back 5s: saves go to the server 5 s after the file is closed.
 //   - Windows network_mode with volname \\sshfs\DriveThru: Explorer treats the
 //     drive as a network drive (no thumbnails of large remote files).
@@ -97,6 +99,8 @@ type Mounted struct {
 	Failed   map[string]error // by name, the services that could not be opened
 	Left     int              // files still waiting for their upload after Unmount
 	MacFUSE  bool             // it uses macFUSE, not NFS
+
+	progress progress
 }
 
 // Uploads counts the saved files that are not on the servers yet.
@@ -104,21 +108,40 @@ type Uploads struct {
 	Waiting int // saved, and uploaded in a few seconds
 	Active  int // uploading now
 	Failing int // the last try failed; rclone tries again
+
+	// Only from Mounted.Uploads:
+	Percent int     // of all bytes since the queue was last empty
+	Speed   float64 // in bytes per second; 0 when not known yet
 }
 
 // Uploads returns the current state of the upload queue.
-func (m *Mounted) Uploads() Uploads { return uploads(m.mp.VFS, m.f) }
+func (m *Mounted) Uploads() Uploads {
+	queue := uploadQueue(m.mp.VFS, m.f)
+	u := countUploads(m.mp.VFS, queue)
+	var sent map[string]int64
+	if u.Active > 0 {
+		sent = sentBytes()
+	}
+	u.Percent, u.Speed = m.progress.update(queue, sent, m.f.sent.Load(), time.Now())
+	return u
+}
 
-func uploads(v *vfs.VFS, f rfs.Fs) (u Uploads) {
+func uploads(v *vfs.VFS, f rfs.Fs) Uploads { return countUploads(v, uploadQueue(v, f)) }
+
+func uploadQueue(v *vfs.VFS, f rfs.Fs) []writeback.QueueInfo {
 	call := rc.Calls.Get("vfs/queue") // the VFS has no other way to ask
 	if v == nil || call == nil {
-		return u
+		return nil
 	}
 	out, err := call.Fn(context.Background(), rc.Params{"fs": rfs.ConfigString(f)})
 	if err != nil {
-		return u // not mounted (any more)
+		return nil // not mounted (any more)
 	}
 	queue, _ := out["queue"].([]writeback.QueueInfo)
+	return queue
+}
+
+func countUploads(v *vfs.VFS, queue []writeback.QueueInfo) (u Uploads) {
 	for _, q := range queue {
 		switch {
 		// Each failure doubles the delay; a canceled upload (the file was
@@ -238,7 +261,7 @@ var share = UNC
 // mountFs shows the files of f at d's mount point.
 func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 	var vopt vfscommon.Options
-	if err := configstruct.Set(defaults(vfscommon.OptionsInfo, vfsSettings), &vopt); err != nil {
+	if err := configstruct.Set(defaults(vfscommon.OptionsInfo, d.Cache.settings()), &vopt); err != nil {
 		return nil, err
 	}
 	mset := map[string]string{}
@@ -299,12 +322,12 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 const mountTries = 30
 
 // Unmount first waits up to a minute for saved files to reach the server
-// (as rclone mount does at exit), then removes the drive. Uploads still
+// (see settle), then removes the drive. Uploads still
 // waiting after that stay in the cache and go up at the next connect. It
 // does not wait while the guard holds changes.
 func (m *Mounted) Unmount() error {
 	if m.mp.VFS != nil && m.f.g.Held() == nil {
-		m.mp.VFS.WaitForWriters(time.Minute)
+		m.settle()
 	}
 	defer m.f.close()
 	u := m.Uploads()

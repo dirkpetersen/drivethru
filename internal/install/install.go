@@ -8,7 +8,9 @@
 //     Start menu shortcut.
 //     Windows has no supported way for a program to pin itself to the
 //     taskbar, so the notice says how to do it.
-//   - macOS (desktop app): the whole drivethru.app goes to ~/Applications (a
+//   - macOS: ~/.local/bin/drivethru and ~/Applications/DriveThru.app, which
+//     starts it (launcher.go).
+//   - macOS (as an app; DriveThru is not released this way): the whole drivethru.app goes to ~/Applications (a
 //     binary taken out of its bundle loses its Dock icon), with a link
 //     ~/.local/bin/drivethru to the binary inside.
 package install
@@ -87,7 +89,8 @@ func Self(exe string, gui bool, icon []byte) (Result, error) {
 		if appdata == "" {
 			return r, nil
 		}
-		r.Icon = filepath.Join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "drivethru.lnk")
+		r.Icon = filepath.Join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "DriveThru.lnk")
+		fixCase(r.Icon)
 		if _, err := os.Stat(r.Icon); err != nil || changed {
 			if err := shortcut(r.Icon, dest); err != nil {
 				r.Icon = ""
@@ -98,6 +101,13 @@ func Self(exe string, gui bool, icon []byte) (Result, error) {
 			}
 			r.Changed = true
 		}
+	case "darwin":
+		r.Icon = filepath.Join(home, "Applications", "DriveThru.app")
+		w, err := launcher(r.Icon, dest, icon)
+		if err != nil {
+			return r, err
+		}
+		r.Changed = r.Changed || w
 	case "linux":
 		share := filepath.Join(home, ".local", "share")
 		png := filepath.Join(share, "icons", "hicolor", "256x256", "apps", "drivethru.png")
@@ -128,6 +138,17 @@ func installName(gui bool) string {
 		n += ".exe"
 	}
 	return n
+}
+
+// fixCase gives an existing file the upper and lower case of p. Windows shows
+// the name the file was made with (drivethru up to v1.0.1).
+func fixCase(p string) {
+	entries, _ := os.ReadDir(filepath.Dir(p))
+	for _, e := range entries {
+		if n := e.Name(); n != filepath.Base(p) && strings.EqualFold(n, filepath.Base(p)) {
+			_ = os.Rename(filepath.Join(filepath.Dir(p), n), p)
+		}
+	}
 }
 
 // samePath compares paths, ignoring case on Windows.
@@ -170,13 +191,15 @@ func (r Result) Notice() string {
 	}
 	switch {
 	case r.App != "":
-		return "drivethru is installed in " + r.App + ", with a link in " + filepath.Dir(r.Exe) + ". Find it in Launchpad or in the Applications folder of your home folder; to keep it in the Dock, drag it there."
+		return "DriveThru is installed in " + r.App + ", with a link in " + filepath.Dir(r.Exe) + ". Find it in Launchpad or in the Applications folder of your home folder; to keep it in the Dock, drag it there."
 	case r.Icon == "":
-		return "drivethru is installed in " + r.Exe + "."
+		return "DriveThru is installed in " + r.Exe + "."
 	case goos == "windows":
-		return "drivethru is installed in " + r.Exe + ". Its icon is in the Start menu. To add it to the taskbar, right-click the icon there and choose Pin to taskbar."
+		return "DriveThru is installed in " + r.Exe + ". Its icon is in the Start menu. To add it to the taskbar, right-click the icon there and choose Pin to taskbar."
+	case goos == "darwin":
+		return "DriveThru is installed in " + r.Exe + ". Its icon is in the Applications folder of your home folder."
 	default:
-		return "drivethru is installed in " + r.Exe + ". Its icon is in your applications menu: search for drivethru."
+		return "DriveThru is installed in " + r.Exe + ". Its icon is in your applications menu: search for DriveThru."
 	}
 }
 
@@ -184,7 +207,7 @@ func (r Result) Notice() string {
 // keys (Desktop Entry spec).
 func desktopFile(exe, icon string) []byte {
 	q := strings.NewReplacer(`\`, `\\\\`, `"`, `\\"`, "`", "\\\\`", `$`, `\\$`, "%", "%%")
-	return []byte("[Desktop Entry]\nType=Application\nName=drivethru\nComment=Remote folders as a drive\n" +
+	return []byte("[Desktop Entry]\nType=Application\nName=DriveThru\nComment=Remote folders as a drive\n" +
 		"Exec=\"" + q.Replace(exe) + "\"\nIcon=" + icon + "\nTerminal=false\nCategories=Science;Utility;\n")
 }
 
@@ -198,11 +221,11 @@ func bundleOf(exe string) string {
 	return ""
 }
 
-// installApp copies the bundle app to ~/Applications/drivethru.app (unless it
+// installApp copies the bundle app to ~/Applications/DriveThru.app (unless it
 // runs from there or that copy has the same binary) and links bin/<exe> to
 // the binary inside.
 func installApp(home, bin, app, exe string) (Result, error) {
-	dst := filepath.Join(home, "Applications", "drivethru.app")
+	dst := filepath.Join(home, "Applications", "DriveThru.app")
 	rel, err := filepath.Rel(app, exe)
 	if err != nil {
 		return Result{}, err
