@@ -35,6 +35,7 @@ type finder struct {
 type folder struct {
 	list      []drive.HistoryEntry
 	snapshots []drive.Snapshot
+	bucket    bool // the versions are those that a bucket keeps, without snapshots
 }
 
 func countOf(n int, what string) string {
@@ -57,6 +58,12 @@ func (d folder) about() string {
 	}
 	n := len(d.snapshots)
 	switch {
+	case d.bucket && files == 0:
+		return "There are no files directly in this folder."
+	case d.bucket && old == 0:
+		return "No file directly in this folder has an earlier version."
+	case d.bucket:
+		return "Files with earlier versions come first. Whole folders cannot be restored from a bucket."
 	case n == 0:
 		return "The server shows no snapshots for this folder."
 	case files == 0:
@@ -81,9 +88,12 @@ func (d folder) different() []drive.Snapshot {
 	return l
 }
 
-// unchanged says why the file e has no earlier version.
-func unchanged(e drive.HistoryEntry, snapshots int) string {
+// unchanged says why the file e of the folder has no earlier version.
+func (d folder) unchanged(e drive.HistoryEntry) string {
+	snapshots := len(d.snapshots)
 	switch {
+	case d.bucket:
+		return "The bucket has no earlier version of " + printable(e.Name) + "."
 	case snapshots == 0:
 		return "The server shows no snapshots for this folder."
 	case e.Same == 0:
@@ -103,6 +113,7 @@ func (f *finder) folder(dir string) (folder, error) {
 	if d.list, d.snapshots, err = f.h.Folder(dir); err != nil {
 		return d, err
 	}
+	d.bucket = f.service.S3()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.known == nil {
@@ -167,6 +178,9 @@ var windowsPath = regexp.MustCompile(`^([A-Za-z]:|//)`)
 // the drive, on the server, or below the service's folder, and in a snapshot.
 func (f *finder) relative(text string) (string, error) {
 	p := strings.Trim(strings.TrimSpace(text), `"'`)
+	if f.service.S3() {
+		p = strings.TrimPrefix(p, "s3:/") // s3://bucket/folder/file is /bucket/folder/file
+	}
 	windows := runtime.GOOS == "windows"
 	if windows {
 		p = fromWindows(strings.ReplaceAll(p, `\`, "/"))
@@ -479,7 +493,7 @@ func (w *restoreWindow) showFile(id string) ([][]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		r[1][0] = unchanged(f.entry, len(d.snapshots))
+		r[1][0] = d.unchanged(f.entry)
 	}
 	for _, v := range f.entry.Versions {
 		how := "do"

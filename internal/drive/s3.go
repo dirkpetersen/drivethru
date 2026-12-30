@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -149,12 +150,18 @@ var (
 	ErrS3Keys     = errors.New("the S3 service does not accept these keys")
 	ErrS3Denied   = errors.New("access denied")
 	ErrS3NoBucket = errors.New("there is no such bucket or folder")
+	ErrS3SignIn   = errors.New("the single sign-on is missing or has expired")
 )
 
 // S3Keys are access keys that are not in a file yet.
 type S3Keys struct{ Access, Secret string }
 
 func openS3(ctx context.Context, p awsconf.Profile, keys *S3Keys, root string) (rfs.Fs, error) {
+	return openS3With(ctx, p, keys, root, nil)
+}
+
+// openS3With is openS3 with more of rclone's settings.
+func openS3With(ctx context.Context, p awsconf.Profile, keys *S3Keys, root string, more map[string]string) (rfs.Fs, error) {
 	if err := initRclone(); err != nil {
 		return nil, err
 	}
@@ -162,6 +169,7 @@ func openS3(ctx context.Context, p awsconf.Profile, keys *S3Keys, root string) (
 	if err != nil {
 		return nil, err
 	}
+	maps.Copy(o, more)
 	if keys != nil {
 		o["env_auth"], o["profile"] = "false", ""
 		o["access_key_id"], o["secret_access_key"] = keys.Access, keys.Secret

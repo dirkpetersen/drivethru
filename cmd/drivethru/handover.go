@@ -95,10 +95,6 @@ func (a *app) restorePath(name string) {
 	}
 	for _, s := range services {
 		if s.Name == first || runtime.GOOS == "windows" && strings.EqualFold(s.Name, first) {
-			if s.S3() {
-				dialog.Info(a.ctx, title, s.Name+" is an S3 bucket. DriveThru cannot restore earlier versions there.")
-				return
-			}
 			a.restoreFile(s, name)
 			return
 		}

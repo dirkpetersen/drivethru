@@ -178,6 +178,7 @@ type guardedFs struct {
 	why      reasons
 	servers  map[string]string // the ssh alias of each service, or "s3 " and its name
 	buckets  map[string]bool   // see wrapMixed
+	logins   map[string]string // by service, the profile for "aws sso login"
 }
 
 var errApart = errors.New("the new name is on another server")

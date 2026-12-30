@@ -213,6 +213,7 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 		remote  = map[string]string{}
 		homes   = map[string]*serverHome{}
 		buckets = map[string]bool{}
+		logins  = map[string]string{}
 		failed  = map[string]error{}
 	)
 	for _, s := range services {
@@ -232,7 +233,7 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 					failed[s.Name] = err
 					return
 				}
-				remote[s.Name], buckets[s.Name] = r, true
+				remote[s.Name], buckets[s.Name], logins[s.Name] = r, true, p.Login
 				return
 			}
 			r, err := sftpRemote(s, sshCmd(s.Alias))
@@ -275,6 +276,7 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 		}
 	}
 	w := g.wrapMixed(f, buckets)
+	w.logins, w.why.tell = logins, w.signInReason
 	w.servers = map[string]string{}
 	for _, s := range services {
 		w.servers[s.Name] = s.Alias

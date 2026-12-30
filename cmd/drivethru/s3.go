@@ -115,7 +115,11 @@ func (u *s3Setup) service() (drive.Service, error) {
 	for err == nil {
 		var names []string
 		var lerr error
-		done := u.busy("Checking the keys of the profile " + p.Name + "…")
+		what := "Checking the keys of the profile "
+		if p.Login != "" {
+			what = "Checking the sign-in of the profile "
+		}
+		done := u.busy(what + p.Name + "…")
 		names, lerr = u.buckets(p, nil)
 		done()
 		switch {
@@ -136,7 +140,12 @@ func (u *s3Setup) service() (drive.Service, error) {
 	return drive.Service{}, err
 }
 
-func profileText(p awsconf.Profile) string { return p.Name + "  (" + p.Where() + ")" }
+func profileText(p awsconf.Profile) string {
+	if p.Login != "" {
+		return p.Name + "  (" + p.Where() + ", single sign-on)"
+	}
+	return p.Name + "  (" + p.Where() + ")"
+}
 
 // pickProfile lets the user choose one of all, or make a new one.
 func (u *s3Setup) pickProfile(all []awsconf.Profile) (p awsconf.Profile, fresh bool, err error) {
@@ -177,6 +186,9 @@ func (u *s3Setup) failed(p awsconf.Profile, all []awsconf.Profile, why error) (a
 // s3Text says for the user why a request to the service of p failed.
 func s3Text(p awsconf.Profile, err error) string {
 	switch {
+	case errors.Is(err, drive.ErrS3SignIn), p.Login != "" && errors.Is(err, drive.ErrS3Keys):
+		// DriveThru does not sign in itself: the AWS command line does.
+		return drive.SignInText(p.Login) + "\n\nThen try again."
 	case errors.Is(err, drive.ErrS3Keys):
 		return p.Where() + " does not accept these access keys. They may be mistyped, expired or deleted."
 	case errors.Is(err, drive.ErrS3Denied):
@@ -449,8 +461,9 @@ func s3Usable(d drive.Drive, s drive.Service) error {
 	return nil
 }
 
-// checkBuckets tells the user when a service refuses the keys of a bucket. It
-// says nothing when there is only no network.
+// checkBuckets tells the user when a service refuses the keys of a bucket, or
+// when a single sign-on is missing. It says nothing when there is only no
+// network.
 func (a *app) checkBuckets(m *drive.Mounted) {
 	u := a.s3Setup()
 	for _, s := range m.Services {
@@ -461,7 +474,7 @@ func (a *app) checkBuckets(m *drive.Mounted) {
 		if err == nil {
 			err = u.check(p, s.Bucket, s.Root)
 		}
-		if errors.Is(err, drive.ErrS3Keys) || errors.Is(err, drive.ErrS3Denied) || errors.Is(err, drive.ErrS3NoBucket) {
+		if errors.Is(err, drive.ErrS3SignIn) || errors.Is(err, drive.ErrS3Keys) || errors.Is(err, drive.ErrS3Denied) || errors.Is(err, drive.ErrS3NoBucket) {
 			dialog.Info(a.ctx, title, "The files of "+s.Name+" cannot be opened: "+s3Text(p, err))
 		}
 	}
