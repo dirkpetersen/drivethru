@@ -37,6 +37,11 @@ func newTestDrive(t *testing.T, server string) (*vfs.VFS, *guardedFs) {
 	}
 	w := g.wrap(f)
 	v := vfs.New(context.Background(), w, &opt)
+	for try := 0; v.Opt.CacheMode == vfscommon.CacheModeOff && try < cacheTries; try++ { // as mountCached
+		v.Shutdown()
+		time.Sleep(cachePause)
+		v = vfs.New(context.Background(), w, &opt)
+	}
 	t.Cleanup(v.Shutdown)
 	return v, w
 }

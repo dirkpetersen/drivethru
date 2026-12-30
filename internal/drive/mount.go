@@ -294,9 +294,13 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 		return nil, err
 	}
 	if fskit := d.MacMount == MacFSKit; (fskit || d.MacMount == MacFUSE) && MacFUSEInstalled() {
-		mp := mountlib.NewMountPoint(macFUSEFn(f.home, fskit), point, f, &mopt, &vopt)
-		if _, err = mp.Mount(); err == nil {
+		mp, err := mountCached(macFUSEFn(f.home, fskit), point, f, &mopt, &vopt)
+		if err == nil {
 			return &Mounted{mp: mp, f: f, Point: point, MacFUSE: true, FSKit: fskit}, nil
+		}
+		if errors.Is(err, errNoCache) {
+			f.close()
+			return nil, err
 		}
 		rfs.Errorf(nil, "macFUSE does not work, using NFS: %v", err)
 		if point, err = d.MountPoint(); err != nil { // the folder may be gone
@@ -304,9 +308,13 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 		}
 	}
 	for try := 1; ; try++ {
-		mp := mountlib.NewMountPoint(mountFn(f.home), point, f, &mopt, &vopt)
-		if _, err = mp.Mount(); err == nil {
+		var mp *mountlib.MountPoint
+		if mp, err = mountCached(mountFn(f.home), point, f, &mopt, &vopt); err == nil {
 			return &Mounted{mp: mp, f: f, Point: point}, nil
+		}
+		if errors.Is(err, errNoCache) {
+			f.close()
+			return nil, err
 		}
 		// Windows keeps the share name while a program (Office, Explorer, a
 		// virus scanner) still has a file of the last drive open.
@@ -323,6 +331,37 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 	}
 	return nil, err
 }
+
+var errNoCache = errors.New("the cache does not work")
+
+// mountCached mounts f with fn, but never without the cache. When rclone
+// cannot open the cache it goes on without one: programs cannot save as usual
+// then, and files that wait for their upload stay behind. That happens when
+// the last drive still removes a file from the cache, so try again.
+func mountCached(fn mountlib.MountFn, point string, f rfs.Fs, mopt *mountlib.Options, vopt *vfscommon.Options) (*mountlib.MountPoint, error) {
+	cached := func(v *vfs.VFS, point string, opt *mountlib.Options) (<-chan error, func() error, string, error) {
+		if v.Opt.CacheMode == vfscommon.CacheModeOff {
+			return nil, nil, "", errNoCache
+		}
+		return fn(v, point, opt)
+	}
+	for try := 1; ; try++ {
+		mp := mountlib.NewMountPoint(cached, point, f, mopt, vopt)
+		_, err := mp.Mount()
+		if !errors.Is(err, errNoCache) {
+			return mp, err
+		}
+		if try == cacheTries {
+			return nil, fmt.Errorf("%w. Look at the folder %s: is the disk full, or does the folder belong to another user? The log has the reason", errNoCache, config.GetCacheDir())
+		}
+		time.Sleep(cachePause)
+	}
+}
+
+const (
+	cacheTries = 20
+	cachePause = 250 * time.Millisecond
+)
 
 // mountTries is how often, once a second.
 const mountTries = 30

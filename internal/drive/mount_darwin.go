@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,17 @@ type macFS struct {
 	r    *homeRule
 	v    *vfs.VFS
 	left *leftovers
+	name string // of the file or folder the request is about, from FromHandle
+}
+
+// Capabilities makes snapshots read-only for the Mac already when a program
+// opens a file. Otherwise it refuses only the write, and can show for a while
+// what the program wanted to write.
+func (f macFS) Capabilities() billy.Capability {
+	if f.name != "" && f.readOnly(f.name) {
+		return billy.ReadCapability | billy.SeekCapability
+	}
+	return f.FS.Capabilities()
 }
 
 func (f macFS) readOnly(names ...string) bool { return snapshotsOf(f.v).readOnly(f.v, names...) }
@@ -129,7 +141,7 @@ type macHandler struct {
 
 func (h macHandler) wrap(f billy.Filesystem) billy.Filesystem {
 	if n, ok := f.(*nfs.FS); ok {
-		return macFS{n, h.r, h.v, h.left}
+		return macFS{FS: n, r: h.r, v: h.v, left: h.left}
 	}
 	return f
 }
@@ -198,7 +210,12 @@ func (h macHandler) ToHandle(f billy.Filesystem, p []string) []byte {
 
 func (h macHandler) FromHandle(b []byte) (billy.Filesystem, []string, error) {
 	f, p, err := h.Handler.FromHandle(b)
-	return h.wrap(f), p, err
+	f = h.wrap(f)
+	if m, ok := f.(macFS); ok {
+		m.name = path.Join(p...)
+		f = m
+	}
+	return f, p, err
 }
 
 func (h macHandler) InvalidateHandle(f billy.Filesystem, b []byte) error {
