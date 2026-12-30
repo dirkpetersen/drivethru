@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dirkpetersen/drivethru/internal/dialog"
 	"github.com/dirkpetersen/drivethru/internal/icon"
@@ -58,6 +59,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stdout, "drivethru %s\n", versionText())
 		return 0
 	case "ssh-helper":
+		if len(args) > 1 && args[1] == sshx.TiedArg {
+			ctx = sshx.UntilEOF(ctx, stdin)
+			context.AfterFunc(ctx, func() { // a dead connection must not keep it
+				time.Sleep(3 * time.Second)
+				os.Exit(0)
+			})
+		}
 		return runHelper(ctx, stderr)
 	case "ssh-exec":
 		if len(args) < 2 {

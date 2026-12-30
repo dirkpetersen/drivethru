@@ -1,5 +1,12 @@
 # Release notes
 
+## v1.2.1
+
+**Fixed**
+
+- After you quit DriveThru, its background process for SSH connections kept running for 10 minutes. Now it ends at once, also when DriveThru crashes or is ended in Task Manager. You sign in again when you start DriveThru.
+- On Windows, a second upgrade without a restart of the computer in between failed with *The upgrade did not work* and a message about renaming `drivethru.exe`. The older version does the upgrade, so v1.1.0 and v1.2.0 can still show this once: restart the computer, then upgrade.
+
 ## v1.2.0
 
 **New**

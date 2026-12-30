@@ -16,7 +16,7 @@ graph LR
 
 **Ransomware check.** All changes to a server pass one place in DriveThru. Uploads are checked after the 5-second delay and before the file on the server is replaced; deletes and renames are checked at once. See [Ransomware warning](ransomware.md).
 
-**SSH helper.** A small background process holds one signed-in SSH connection per server. Every file transfer uses it, so you approve a two-factor request once. It ends 10 minutes after DriveThru does.
+**SSH helper.** A small background process holds one signed-in SSH connection per server. Every file transfer uses it, so you approve a two-factor request once. It ends when you quit DriveThru.
 
 **Earlier versions.** DriveThru reads the snapshot folders of the storage system over SFTP. A restored file goes to the server like any other change, so it passes the ransomware check too. See [Earlier versions](restore.md#for-it-where-drivethru-looks).
 

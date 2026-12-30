@@ -31,8 +31,9 @@ import (
 // starts a matching one (costing one extra login after an upgrade that bumps
 // the version). Change it whenever the local protocol (user-name prefixes,
 // relay encoding, hold requests) changes in a way an older or newer peer
-// would misread.
-const HelperVersion = "2"
+// would misread. 3: the helper ends with the tray (TiedArg); an older one
+// must not be taken over, because it would stay.
+const HelperVersion = "3"
 
 // socketName is the helper socket's file name.
 const socketName = "ssh-v" + HelperVersion + ".sock"
@@ -834,9 +835,9 @@ func DecodeRelayError(instruction string) (error, bool) {
 type ConnectOptions struct {
 	SocketPath string // "" means SocketPath()
 	// Spawn starts a helper in the background when none is listening. nil
-	// means: run os.Executable() with the argument "ssh-helper", detached
-	// from this process (own session/process group), stdin/stdout to
-	// os.DevNull and stderr appended to <state dir>/drivethru/ssh-helper.log.
+	// means: run os.Executable() with "ssh-helper tied" in its own session or
+	// process group; it ends with this process (see TiedArg). stdout goes to
+	// os.DevNull and stderr is appended to <state dir>/drivethru/ssh-helper.log.
 	// Connect only spawns when nothing is listening on the socket (not
 	// found / connection refused); other dial errors are returned as is.
 	Spawn func() error
@@ -1080,8 +1081,8 @@ func dialHelper(ctx context.Context, sock string, cfg *ssh.ClientConfig) (*ssh.C
 	return ssh.NewClient(sc, chans, reqs), nil
 }
 
-// spawnHelper starts "<this executable> ssh-helper" detached from this
-// process.
+// spawnHelper starts "<this executable> ssh-helper tied", detached from the
+// console of this process, but ending with it.
 func spawnHelper() error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -1097,13 +1098,10 @@ func spawnHelper() error {
 		defer f.Close()
 		logw = f
 	}
-	cmd := exec.Command(exe, "ssh-helper")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, logw
+	cmd := exec.Command(exe, "ssh-helper", TiedArg)
+	cmd.Stdout, cmd.Stderr = null, logw
 	cmd.SysProcAttr = detachAttr()
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
+	return startTied(cmd)
 }
 
 // helperLogPath returns <state dir>/drivethru/ssh-helper.log, or "" when no home

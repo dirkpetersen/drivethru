@@ -98,6 +98,7 @@ func runTray(ctx context.Context, o setup) int {
 	}
 	a.guard.OnRefuse = a.homeRefused
 	systray.Run(a.ready, a.exit)
+	sshx.StopHelpers(5 * time.Second) // nothing runs on after quitting (owner, 2026-12-29)
 	a.mu.Lock()
 	exe := a.restart
 	a.mu.Unlock()
@@ -227,6 +228,7 @@ func (a *app) exit() {
 	if m := a.takeDrive(); m != nil {
 		m.Unmount()
 	}
+	sshx.StopHelpers(5 * time.Second) // here too: on macOS systray.Run may not return
 }
 
 // takeDrive returns the live drive, if any, and marks it as disconnected.
