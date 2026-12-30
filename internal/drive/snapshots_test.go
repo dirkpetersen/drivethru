@@ -2,6 +2,7 @@ package drive
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path"
@@ -136,8 +137,8 @@ func TestSnapshotChild(t *testing.T) {
 	old := p(".snap/daily/a.txt")
 	for what, do := range map[string]func() error{
 		"overwrite":   func() error { return os.WriteFile(old, []byte("bad"), 0o666) },
-		"open":        func() error { return openClose(old, os.O_RDWR) },
-		"append":      func() error { return openClose(old, os.O_WRONLY|os.O_APPEND) },
+		"open":        func() error { return openWrite(old, os.O_RDWR) },
+		"append":      func() error { return openWrite(old, os.O_WRONLY|os.O_APPEND) },
 		"truncate":    func() error { return os.Truncate(old, 0) },
 		"new file":    func() error { return os.WriteFile(p(".snap/daily/new.txt"), []byte("bad"), 0o666) },
 		"snapshot":    func() error { return os.Mkdir(p(".snap/mine"), 0o777) },
@@ -179,10 +180,13 @@ func TestSnapshotChild(t *testing.T) {
 	}
 }
 
-func openClose(name string, flags int) error {
+// openWrite writes to a file that exists. NFS clients open it without asking the
+// server, so there only the write or the close fails.
+func openWrite(name string, flags int) error {
 	f, err := os.OpenFile(name, flags, 0)
-	if err == nil {
-		f.Close()
+	if err != nil {
+		return err
 	}
-	return err
+	_, err = f.Write([]byte("bad"))
+	return errors.Join(err, f.Close())
 }
