@@ -217,6 +217,8 @@ func runUnattended(ctx context.Context, o setup, stderr io.Writer) int {
 			return err
 		}
 		unlock()
+		// No tray runs, so these are leftovers: without this the tray would ask.
+		killPrevious(ctx, previous(ctx))
 		cmd := exec.Command(exe)
 		if winfsp.Elevated() {
 			// Explorer does not see drives of a program with administrator

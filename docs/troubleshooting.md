@@ -16,6 +16,14 @@ The first line of the menu says what is going on. Details are in the [log](cache
 !!! note "Files you may not change"
     A file that you may only read on the server still looks writable on the drive. Saving works at first, then the upload fails and the icon turns red.
 
+## "DriveThru is already running"
+
+Only one DriveThru can run at a time. Choose **Yes** to end the earlier one and start again. It disconnects the drive first; saved changes that are not on the server yet are uploaded later. Choose **No** to keep it: the new one quits and changes nothing.
+
+The same question comes when an earlier DriveThru left a process behind. Versions before v1.2.1 did that for up to 10 minutes after you quit.
+
+While DriveThru runs, Task Manager shows more than one process: the program, its [SSH helper](how-it-works.md), and a short one for each file transfer. All of them end when you quit.
+
 ## "Showing the drive … failed" on Windows
 
 Windows keeps the name of the drive while a program still uses it. DriveThru tries for about half a minute. Close the files and windows that show the drive, then choose **Connect**. Only one user of a computer can have the drive at a time.

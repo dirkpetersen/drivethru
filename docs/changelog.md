@@ -5,6 +5,7 @@
 **New**
 
 - DriveThru downloads a new version by itself, in the background, and then asks whether to install it. Nothing is installed without your yes.
+- When you start DriveThru while an earlier one is still running, or has left a process behind, it asks whether to end that first. If you choose **No**, the new one quits and changes nothing.
 
 ## v1.2.1
 
