@@ -1,6 +1,6 @@
 # Release notes
 
-## Next version
+## v1.3.0
 
 **New**
 
