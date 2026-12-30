@@ -49,7 +49,7 @@ Get the file for your computer from the [latest release](https://github.com/dirk
 
 === "Linux"
 
-    Needs a system tray, FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs.
+    Needs a system tray, the package `fuse3`, and `zenity` or `kdialog` for the dialogs. See [Linux packages](#linux-packages).
 
     ```bash
     chmod +x drivethru-linux-amd64
@@ -60,11 +60,49 @@ DriveThru copies itself to `.local/bin` in your home folder, adds a **DriveThru*
 
 Continue with the [Quick start](quick-start.md).
 
+### Linux packages
+
+| Package | Why |
+|---|---|
+| `fuse3` | **Required.** DriveThru shows the drive with its program `fusermount3`. The older package `fuse` (version 2) is not enough. |
+| `zenity` or `kdialog` | **Required** for the dialogs. GNOME and similar desktops often have `zenity`, KDE has `kdialog`. |
+| `xdg-utils` | Opens the drive in your file manager, and an email for [Report a problem](using.md#report-a-problem). Most desktops have it. |
+
+Many desktops have all of them already. To install them, as an administrator:
+
+=== "Debian, Ubuntu"
+
+    ```bash
+    sudo apt install fuse3 zenity xdg-utils
+    ```
+
+=== "Fedora, RHEL, Rocky"
+
+    ```bash
+    sudo dnf install fuse3 zenity xdg-utils
+    ```
+
+=== "openSUSE"
+
+    ```bash
+    sudo zypper install fuse3 zenity xdg-utils
+    ```
+
+=== "Arch"
+
+    ```bash
+    sudo pacman -S fuse3 zenity xdg-utils
+    ```
+
+You do not need to change `/etc/fuse.conf`. In a container, the device `/dev/fuse` must be available.
+
 ## Upgrade
 
-Choose **About DriveThru…** at the bottom of the menu. If there is a newer release, DriveThru offers to install it: it downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. Close files that are open on the drive first.
+DriveThru looks for a new version shortly after it starts, and then once a day. It tells you once about each new version and asks whether you want to upgrade. If you choose **No**, nothing changes, and the menu has **Upgrade to …** for later. You can also choose **About DriveThru…** at any time.
 
-DriveThru looks for new versions only when you open this window.
+For an upgrade, DriveThru downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. Close files that are open on the drive first. After the upgrade you may have to sign in again.
+
+DriveThru does not tell you about new versions when your IT department installed it in a system folder, or when you built it yourself with other options.
 
 !!! note "Coming from v0.0.1"
     That version has no **About** entry. Quit it, then download and run the new file. Your settings are kept, but your files move into a folder with the name of the service: `T:\report.docx` is now `T:\<service>\report.docx`.

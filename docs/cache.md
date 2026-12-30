@@ -7,7 +7,7 @@ DriveThru keeps the files you open in a cache on your computer. That makes them 
 - Opening a file a second time is fast, because it is read from your disk if it has not changed.
 - Only the parts of a file that a program reads are downloaded.
 - Files that others add on the server appear within about a minute.
-- DriveThru does not merge edits. If two people change the same file at the same time, the last save wins.
+- DriveThru does not merge edits. If two people change the same file at the same time, the last save wins. If the storage keeps snapshots, you may find the other one in [Earlier versions](restore.md).
 - The cache holds ordinary copies of your files. DriveThru does not encrypt them, so use disk encryption (BitLocker, FileVault, LUKS) on laptops.
 
 ## Size of the cache
@@ -41,11 +41,24 @@ You cannot store new files or folders in your home directory on a server, only o
 Add your project or data folder as a service of its own: choose **Add Service…** and enter its path as the folder.
 
 IT departments can [build DriveThru without this limit](editions.md#home-directory).
+
 ## Hidden files
 
 On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux they are always hidden this way. Nothing changes on the server.
 
 Windows does not let some programs save over a hidden file, on any disk. If a program says *Access is denied* for such a file, save it with another editor.
+
+## Saving while another program reads
+
+Virus scanners, search and preview windows open files while you save them. With rclone 1.76.1 alone that can damage or lose what you saved, without an error. DriveThru prevents the cases that we know of:
+
+- A new file that a program renames over the old one keeps its content, also when the old file is still open.
+- Nothing is written to a file at the moment another program opens it in the cache.
+- A part of a file that is still being downloaded for another program is not overwritten until it is there, so old content cannot replace new content.
+- When the cache does not keep what a program writes, the program gets an error.
+- A folder cannot be renamed while a file in it is open for writing.
+
+Every version is tested with thousands of saves by several programs at once, and every byte on the server is compared. One thing DriveThru does not check: when two people change the same file at the same time, the last one to save wins.
 
 ## Permissions on the server
 
@@ -53,18 +66,20 @@ New files are for you and your group, not for others: umask `007`, which gives `
 
 ## Settings in detail
 
-DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vfs-file-caching). The settings are built in; `RCLONE_*` variables and an `rclone.conf` change nothing.
+DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vfs-file-caching). The settings are built in; `RCLONE_*` variables and an `rclone.conf` change nothing. IT professionals find every option explained in the documentation of [rclone mount](https://rclone.org/commands/rclone_mount/).
 
 | Setting | Value | Why |
 |---|---|---|
 | `vfs-cache-mode` | `full` | Office opens files for reading and writing at once and saves through a temporary file and a rename. |
 | `vfs-write-back` | `5s` | Saves go to the server 5 seconds after the file is closed. |
 | `vfs-read-ahead` | `16Mi` | Reads ahead when a file is read in order. |
+| `vfs-handle-caching` | `0` | A file is closed as soon as the last program closes it, which makes [saving over it](#saving-while-another-program-reads) safer. |
 | `vfs-cache-max-age` | `24h` | Files you used today stay cached. |
 | `vfs-cache-max-size` | half of the free disk space | See [Size of the cache](#size-of-the-cache). |
 | `vfs-cache-min-free-space` | `2Gi` | Keeps your disk from filling up. |
 | `dir-cache-time` | `1m` | New files on the server show up within a minute. |
 | `vfs-fast-fingerprint` | on | Compares size and time. SFTP checksums would read the whole file. |
+| `vfs-case-insensitive` | on (Windows, macOS) | rclone's default there: a program that asks for `Report.docx` finds `report.docx`. (`ignore-case` is something else: it only affects rclone's filters.) |
 | `network-mode` | on (Windows) | Windows treats the drive as a network drive. |
 | `FileSecurity` | your account (Windows) | Without it, Office can open files read-only. The server still decides what you may change. |
 

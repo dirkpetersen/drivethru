@@ -117,6 +117,50 @@ func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	return splitForm(string(out), "\n", len(fields))
 }
 
+// chooseScript is a WinForms list. The items come on stdin, one per line,
+// because they can be longer than environment variables may be.
+const chooseScript = `Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding($false)))
+$items = $in.ReadToEnd().Split([char]10)
+$f = New-Object System.Windows.Forms.Form
+$f.Text = $env:DT_TITLE; $f.TopMost = $true; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+$f.StartPosition = 'CenterScreen'; $f.ClientSize = New-Object System.Drawing.Size(640,480); $f.Padding = 12
+$l = New-Object System.Windows.Forms.Label
+$l.Text = $env:DT_PROMPT; $l.AutoSize = $true; $l.MaximumSize = New-Object System.Drawing.Size(610,0); $l.UseMnemonic = $false
+$l.Dock = 'Top'; $l.Padding = New-Object System.Windows.Forms.Padding(0,0,0,8)
+$x = New-Object System.Windows.Forms.ListBox
+$x.Dock = 'Fill'; $x.IntegralHeight = $false; $x.HorizontalScrollbar = $true
+$x.Items.AddRange($items)
+if ($x.Items.Count) { $x.SelectedIndex = 0 }
+$b = New-Object System.Windows.Forms.FlowLayoutPanel
+$b.Dock = 'Bottom'; $b.FlowDirection = 'RightToLeft'; $b.AutoSize = $true; $b.Padding = New-Object System.Windows.Forms.Padding(0,8,0,0)
+$ca = New-Object System.Windows.Forms.Button
+$ca.Text = 'Cancel'; $ca.DialogResult = 'Cancel'
+$ok = New-Object System.Windows.Forms.Button
+$ok.Text = 'OK'; $ok.DialogResult = 'OK'
+$b.Controls.Add($ca); $b.Controls.Add($ok)
+$f.Controls.Add($x); $f.Controls.Add($l); $f.Controls.Add($b); $f.AcceptButton = $ok; $f.CancelButton = $ca
+$x.Add_DoubleClick({ $f.DialogResult = 'OK' })
+$f.Add_Shown({ $f.Activate(); $x.Focus() })
+if ($f.ShowDialog() -ne 'OK') { exit 1 }
+[Console]::Out.Write($x.SelectedIndex)`
+
+func choose(ctx context.Context, title, msg string, items []string) (string, error) {
+	cmd := formCommand(ctx, chooseScript)
+	cmd.Env = append(os.Environ(), "DT_TITLE="+title, "DT_PROMPT="+msg)
+	cmd.Stdin = strings.NewReader(strings.Join(items, "\n"))
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ErrCanceled
+	}
+	return string(out), nil
+}
+
 func messageBox(title, msg string, flags uint32) int32 {
 	t, _ := windows.UTF16PtrFromString(title)
 	m, _ := windows.UTF16PtrFromString(msg)

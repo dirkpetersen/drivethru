@@ -2,6 +2,7 @@ package drive
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -39,6 +40,24 @@ func (o *openFiles) rename(from, to string) {
 	for fh, n := range o.m {
 		if n == from {
 			o.m[fh] = to
+		}
+	}
+}
+
+// below reports whether a file in the folder dir is open for writing. A
+// program that just closed one gets a moment, because the system tells
+// DriveThru later.
+func (o *openFiles) below(dir string) bool {
+	dir = cleanName(dir) + "/"
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		o.mu.Lock()
+		found := false
+		for _, n := range o.m {
+			found = found || strings.HasPrefix(n, dir)
+		}
+		o.mu.Unlock()
+		if !found || time.Now().After(end) {
+			return found
 		}
 	}
 }

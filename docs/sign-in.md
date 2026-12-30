@@ -8,7 +8,17 @@ DriveThru has its own SSH client. It does not need an `ssh` program.
 2. **Your SSH agent:** the Windows OpenSSH agent, or `ssh-agent` on macOS and Linux.
 3. **Password, then two-factor:** DriveThru chooses Duo Push and shows a small window until you approve the request on your phone.
 
-You sign in once per server. All files go through that one connection. Passwords are never written to disk.
+You sign in once per server. All files go through that one connection.
+
+## Passwords
+
+DriveThru **never writes a password to disk**. While it is running, it keeps a password that a server has accepted in its memory, so it can sign in again after sleep or a network change without asking you. It is forgotten when you quit DriveThru, log off or restart.
+
+- A password is used again only for the same service and the same server.
+- When a server refuses it, for example because you changed it, DriveThru forgets it and asks you.
+- A two-factor request can still come each time DriveThru signs in again. If you approve too late or refuse, DriveThru does not send another one until you choose **Connect again**.
+
+With SSH keys there is no password at all, so we recommend them.
 
 ## Server fingerprints
 
@@ -16,9 +26,9 @@ At the first contact DriveThru shows the fingerprint of the server and asks you 
 
 ## Bastion hosts
 
-If a server can only be reached through another one, enter that one as the **bastion (jump) host**, for example `me@bastion.example.edu`. The Enterprise edition always uses your own user name there too.
+If a server can only be reached through another one, enter that one as the **bastion (jump) host**, for example `me@bastion.example.edu`. The Enterprise edition uses the same user name there as on the server.
 
-You type your password once: DriveThru uses it for the bastion host and for the server behind it, if the user name is the same. It is kept in memory only until you are signed in. If the server does not accept it, DriveThru asks for its password. A two-factor request can still come from each of the two.
+You type your password once: DriveThru uses it for the bastion host and for the server behind it, if the user name is the same. If the server does not accept it, DriveThru asks for its password. A two-factor request can still come from each of the two.
 
 ## Your SSH config
 

@@ -19,6 +19,7 @@ import (
 	"github.com/dirkpetersen/drivethru/internal/drive"
 	"github.com/dirkpetersen/drivethru/internal/sshconfig"
 	"github.com/dirkpetersen/drivethru/internal/sshx"
+	"github.com/dirkpetersen/drivethru/internal/stress"
 )
 
 // The live tests mount a real SSH server end to end: helper, sign-in with
@@ -152,6 +153,35 @@ func TestLiveMount(t *testing.T) {
 	if got := l.remote("cat " + l.root + "/notes.txt; ls -a " + l.root); got != want+".\n..\nnotes.txt\n" {
 		t.Fatalf("on the server: %q", got)
 	}
+}
+
+func TestStressChild(t *testing.T) {
+	child, err := stress.Child()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !child {
+		t.Skip("only for TestLiveStress")
+	}
+}
+
+// TestLiveStress saves files in all the ways that programs do, many at once
+// and while others read them, and checks every byte on the server.
+func TestLiveStress(t *testing.T) {
+	l := startLive(t, "/tmp/", nil)
+	res, err := stress.InChild("TestStressChild", l.dir, uint64(time.Now().UnixNano()), 20*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // the system closes files a little later
+	if err := l.m.Unmount(); err != nil {
+		t.Fatal(err)
+	}
+	list := strings.Fields(l.remote("cd " + l.root + " && find . -type f | cut -c3-"))
+	for _, w := range res.Check(list, func(n string) ([]byte, error) { return []byte(l.remote("cat " + l.root + "/" + n)), nil }) {
+		t.Error(w)
+	}
+	t.Logf("%d files saved, %d errors for the programs", res.Steps, res.Errors)
 }
 
 // TestLiveWordFile saves a real Word file over the drive the way Word does

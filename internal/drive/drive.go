@@ -22,6 +22,9 @@ type Drive struct {
 	MacMount string      `json:"mac_mount,omitempty"` // MacFUSE or MacNFS; "" means the user was not asked yet, and NFS
 	Services []Service   `json:"services"`
 	Cache    CacheLimits `json:"cache,omitzero"`
+	// Account is the user name on every server (Enterprise edition), as the
+	// user typed it. "" means not asked, or that the computer knows it.
+	Account string `json:"account,omitempty"`
 }
 
 // Service is one folder on an SSH server, shown as the folder Name of the drive.
@@ -219,11 +222,15 @@ func (d Drive) MountPoint() (string, error) {
 }
 
 // UseAccount makes every service, and every bastion, use the user name name
-// (Enterprise edition).
+// (Enterprise edition). With "" the name is still unknown.
 func (s *Service) UseAccount(name string) {
 	s.User = name
 	s.Jump = strings.TrimSpace(s.Jump)
 	if s.Jump == "" {
+		return
+	}
+	if name == "" {
+		s.Jump = BareJump(s.Jump)
 		return
 	}
 	hops := strings.Split(BareJump(s.Jump), ",")

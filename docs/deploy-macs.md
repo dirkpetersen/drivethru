@@ -4,7 +4,7 @@ You can install DriveThru on many Macs with Jamf Pro, Microsoft Intune or anothe
 
 ## Before you start
 
-**The Mac must be managed.** The downloads are the Enterprise edition, which refuses to run on a personal Mac. Managed means enrolled in mobile device management (MDM), the system an organization uses to manage its computers remotely. Jamf and Intune are such systems, so a Mac enrolled in one of them qualifies, and DriveThru needs no other setup for this. To check a Mac, run this in Terminal:
+**The Mac must be managed.** The downloads are the Enterprise edition, which refuses to run on a personal Mac. Managed means enrolled in mobile device management (MDM), the system an organization uses to manage its computers remotely. Jamf and Intune are such systems, so a Mac enrolled in one of them qualifies, and DriveThru needs no other setup for this. Apple's Platform SSO and Microsoft Defender for Endpoint count too ([all rules](editions.md#what-counts-as-managed)). To check the enrollment of a Mac, run this in Terminal:
 
 ```bash
 profiles status -type enrollment
@@ -12,7 +12,7 @@ profiles status -type enrollment
 
 DriveThru accepts the Mac if the answer has `MDM enrollment: Yes`.
 
-**The user names must match.** DriveThru signs in to the server with the short name of the user's account on the Mac, which `whoami` shows. If a user has another name on the server, sign-in fails. The Enterprise edition has no setting for this.
+**User names.** On a Mac with Apple's Platform SSO, DriveThru signs in to the server with the name of the user's account on the Mac. On other Macs it asks the user once for the name at your organization. See [User names](editions.md#user-names).
 
 **DriveThru is not signed by Apple yet.** macOS blocks such a program when it was downloaded with a browser. Files that a script downloads with `curl` do not normally have this problem. Security software that allows only signed programs can still block DriveThru.
 
@@ -89,10 +89,10 @@ DriveThru is a single program file, not an installer package or an app. So it ca
 
 - DriveThru appears in the menu bar, and starts at each login.
 - macOS can show a notice that a background item was added. A **Managed Login Items** profile approves it in advance (macOS 13 or later): use the rule type **Label** with the value `io.github.dirkpetersen.drivethru`.
-- At the first connection, DriveThru shows the fingerprint of the server. Users without an SSH key are then asked for their password and the two-factor approval.
+- At the first connection, DriveThru shows the fingerprint of the server. On Macs without Platform SSO it first asks for the user name. Users without an SSH key are then asked for their password and the two-factor approval.
 
 ## Updates and problems
 
-- **Updates:** Users can update in [About DriveThru…](install.md#upgrade). Or run the script again with the new version. A DriveThru that is running stays at the old version until the user quits it or logs in again.
+- **Updates:** DriveThru tells users about a new version and offers to [upgrade](install.md#upgrade). Or run the script again with the new version. A DriveThru that is running stays at the old version until the user quits it or logs in again.
 - **Exit code:** `0` is success. With `1`, the output of the script has the reason, and so does the [log](cache.md#where-things-are) of the user if DriveThru itself failed.
-- **"This is the Enterprise edition…":** the Mac is not enrolled in MDM.
+- **"This is the Enterprise edition…":** DriveThru found [no sign](editions.md#what-counts-as-managed) that the Mac is managed.

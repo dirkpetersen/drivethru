@@ -91,7 +91,7 @@ func TestMountProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("\nmacFUSE installed: %v, used: %v\n", drive.MacFUSEInstalled(), m.MacFUSE)
+	fmt.Printf("\nmacFUSE installed: %v, used: %v, through FSKit: %v\n", drive.MacFUSEInstalled(), m.MacFUSE, m.FSKit)
 	fmt.Println("mounted at " + m.Point)
 	io.Copy(io.Discard, os.Stdin) // until Unmount
 	if err := m.Unmount(); err != nil {

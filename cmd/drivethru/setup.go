@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dirkpetersen/drivethru/internal/account"
@@ -43,7 +44,7 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	fs.StringVar(&o.service.Host, "ssh-server", "", "SSH server `name`")
 	userHelp := "user `name` on the server (default: the signed-in user)"
 	if managed.Enterprise {
-		userHelp = "ignored in the Enterprise edition, which always uses the signed-in user's `name`"
+		userHelp = "user `name` on every server. Ignored where the account on this computer is the organization's: Windows, Macs with Platform SSO, Linux domain accounts"
 	}
 	fs.StringVar(&o.service.User, "username", "", userHelp)
 	fs.StringVar(&o.service.Jump, "bastion-host", "", "jump `host` in front of the server")
@@ -82,23 +83,38 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 		return o, nil
 	}
 	o.service.User = strings.TrimSpace(o.service.User)
-	if o.service.User == "" {
+	if managed.Enterprise {
+		o.service.UseAccount(signInName(account.Clean(o.service.User)))
+	} else if o.service.User == "" {
 		o.service.User = account.Name()
-	}
-	if err := useAccount(&o.service); err != nil {
-		return o, err
 	}
 	return o, o.service.Clean()
 }
 
-// useAccount makes the Enterprise edition sign in as the signed-in user only.
-func useAccount(s *drive.Service) error {
+// orgAccount reports whether the name of the account on this computer is the
+// one the user has at the organization. A variable for the tests.
+var orgAccount = sync.OnceValue(func() bool { return managed.OrgAccount(context.Background()) })
+
+// signInName is the user name on every server in the Enterprise edition: the
+// name of the account on this computer when that is the organization's, else
+// typed, which the user or --username gave. "" means the user must be asked.
+func signInName(typed string) string {
+	if orgAccount() {
+		if n := account.Name(); n != "" {
+			return n
+		}
+	}
+	return typed
+}
+
+// useAccount makes the Enterprise edition use one user name everywhere.
+func useAccount(s *drive.Service, typed string) error {
 	if !managed.Enterprise {
 		return nil
 	}
-	n := account.Name()
+	n := signInName(account.Clean(typed))
 	if n == "" {
-		return errors.New("DriveThru could not find out your user name")
+		return errors.New("your user name is missing")
 	}
 	s.UseAccount(n)
 	return nil
@@ -125,6 +141,12 @@ func (o setup) apply(d *drive.Drive, p sshconfig.Paths) error {
 	}
 	if o.service.Host == "" {
 		return nil
+	}
+	if managed.Enterprise {
+		if !orgAccount() && o.service.User != "" {
+			d.Account = o.service.User
+		}
+		o.service.UseAccount(signInName(d.Account))
 	}
 	old := ""
 	for _, s := range d.Services { // the same name again: replace it

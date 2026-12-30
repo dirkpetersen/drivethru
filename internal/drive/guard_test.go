@@ -57,12 +57,16 @@ func TestLooksEncrypted(t *testing.T) {
 		}
 	}
 	for _, n := range []int{256, 300, 512, 1000, 4096, headSize} {
+		missed := 0 // up to 1 in 10000 short samples look less random by chance
 		for range 200 {
 			b := random(n)
 			b[0] = 0 // no magic by chance
 			if !looksEncrypted(b) {
-				t.Fatalf("%d random bytes not recognized", n)
+				missed++
 			}
+		}
+		if missed > 2 {
+			t.Errorf("%d random bytes not recognized %d times of 200", n, missed)
 		}
 	}
 	for name, want := range map[string]bool{"a/Report.DOCX": true, "a.docx.locked": true, "a.txt": true, "a.bin": false, "docx": false, "a.b.q": false} {

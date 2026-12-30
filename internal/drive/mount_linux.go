@@ -3,7 +3,9 @@ package drive
 import (
 	"context"
 	"errors"
+	"os"
 	"path"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -21,6 +23,8 @@ type linuxFS struct {
 	*mount.FS
 	r      *homeRule
 	server *fusefs.Server
+	open   openFiles // for writing
+	last   atomic.Uint64
 }
 
 // linuxDir is a folder. The server compares nodes, so it is a plain value
@@ -41,7 +45,62 @@ func (f *linuxFS) wrap(n fusefs.Node) fusefs.Node {
 	if d, ok := n.(*mount.Dir); ok {
 		return linuxDir{d, f}
 	}
+	if d, ok := n.(*mount.File); ok {
+		return linuxFile{d, f}
+	}
 	return n
+}
+
+// linuxFile is a file, a plain value like linuxDir.
+type linuxFile struct {
+	*mount.File
+	fs *linuxFS
+}
+
+func (l linuxFile) Open(ctx context.Context, req *fuse.OpenRequest, resp *fuse.OpenResponse) (fusefs.Handle, error) {
+	var h fusefs.Handle
+	var err error
+	opening(l.VFS(), l.Path(), int(req.Flags), func() { h, err = l.File.Open(ctx, req, resp) })
+	if err != nil {
+		return nil, err
+	}
+	return l.fs.handle(h, !req.Flags.IsReadOnly()), nil
+}
+
+func (l linuxFile) Setattr(ctx context.Context, req *fuse.SetattrRequest, resp *fuse.SetattrResponse) error {
+	if !req.Valid.Size() {
+		return l.File.Setattr(ctx, req, resp)
+	}
+	var err error
+	namesOf(l.VFS()).alone(func() { err = l.File.Setattr(ctx, req, resp) })
+	return err
+}
+
+// linuxHandle is a file that is open for writing.
+type linuxHandle struct {
+	*mount.FileHandle
+	fs *linuxFS
+	id uint64
+}
+
+func (f *linuxFS) handle(h fusefs.Handle, write bool) fusefs.Handle {
+	m, ok := h.(*mount.FileHandle)
+	if !ok {
+		return h
+	}
+	m = &mount.FileHandle{Handle: newHandle(m.Node().VFS(), m.Handle)}
+	if !write {
+		return m
+	}
+	id := f.last.Add(1)
+	f.open.add(id, m.Node().Path())
+	return &linuxHandle{m, f, id}
+}
+
+func (h *linuxHandle) Release(ctx context.Context, req *fuse.ReleaseRequest) error {
+	err := h.FileHandle.Release(ctx, req)
+	h.fs.open.remove(h.id)
+	return err
 }
 
 func (d linuxDir) name(leaf string) string { return path.Join(d.Dir.Dir.Path(), leaf) }
@@ -55,21 +114,30 @@ func (d linuxDir) Create(ctx context.Context, req *fuse.CreateRequest, resp *fus
 	if !d.fs.r.create(d.name(req.Name)) {
 		return nil, nil, errRefused
 	}
-	return d.Dir.Create(ctx, req, resp)
+	var n fusefs.Node
+	var h fusefs.Handle
+	var err error
+	opening(d.VFS(), d.name(req.Name), os.O_CREATE, func() { n, h, err = d.Dir.Create(ctx, req, resp) })
+	if err != nil {
+		return n, h, err
+	}
+	return d.fs.wrap(n), d.fs.handle(h, true), nil
 }
 
 func (d linuxDir) Mknod(ctx context.Context, req *fuse.MknodRequest) (fusefs.Node, error) {
 	if !d.fs.r.create(d.name(req.Name)) {
 		return nil, errRefused
 	}
-	return d.Dir.Mknod(ctx, req)
+	n, err := d.Dir.Mknod(ctx, req)
+	return d.fs.wrap(n), err
 }
 
 func (d linuxDir) Symlink(ctx context.Context, req *fuse.SymlinkRequest) (fusefs.Node, error) {
 	if !d.fs.r.create(d.name(req.NewName)) {
 		return nil, errRefused
 	}
-	return d.Dir.Symlink(ctx, req)
+	n, err := d.Dir.Symlink(ctx, req)
+	return d.fs.wrap(n), err
 }
 
 func (d linuxDir) Mkdir(ctx context.Context, req *fuse.MkdirRequest) (fusefs.Node, error) {
@@ -81,10 +149,15 @@ func (d linuxDir) Mkdir(ctx context.Context, req *fuse.MkdirRequest) (fusefs.Nod
 }
 
 func (d linuxDir) Remove(ctx context.Context, req *fuse.RemoveRequest) error {
-	if !req.Dir {
-		d.fs.r.remove(d.name(req.Name))
+	if req.Dir {
+		return d.Dir.Remove(ctx, req)
 	}
-	return d.Dir.Remove(ctx, req)
+	d.fs.r.remove(d.name(req.Name))
+	err := removeFile(d.VFS(), d.name(req.Name), func() error { return d.Dir.Remove(ctx, req) })
+	if err != nil {
+		return errno(err)
+	}
+	return nil
 }
 
 // Rename does what rclone's does, which knows only its own folders.
@@ -96,9 +169,16 @@ func (d linuxDir) Rename(_ context.Context, req *fuse.RenameRequest, newDir fuse
 	if !d.fs.r.rename(d.name(req.OldName), to.name(req.NewName)) {
 		return errRefused
 	}
-	if err := d.Dir.Dir.Rename(req.OldName, req.NewName, to.Dir.Dir); err != nil {
+	if d.fs.open.below(d.name(req.OldName)) { // rclone would lose what is written there
+		return fuse.Errno(syscall.EBUSY)
+	}
+	err := renameFile(d.VFS(), d.name(req.OldName), to.name(req.NewName), func() error {
+		return d.Dir.Dir.Rename(req.OldName, req.NewName, to.Dir.Dir)
+	})
+	if err != nil {
 		return errno(err)
 	}
+	d.fs.open.rename(d.name(req.OldName), to.name(req.NewName))
 	// In the background, or it deadlocks (rclone issue 4977).
 	go d.fs.server.InvalidateEntry(to, req.NewName)
 	return nil
@@ -106,6 +186,9 @@ func (d linuxDir) Rename(_ context.Context, req *fuse.RenameRequest, newDir fuse
 
 // errno is the error for the program that called.
 func errno(err error) error {
+	if n, ok := err.(syscall.Errno); ok { // from renameFile
+		return fuse.Errno(n)
+	}
 	for e, n := range map[error]syscall.Errno{
 		vfs.ENOENT: syscall.ENOENT, vfs.EEXIST: syscall.EEXIST, vfs.EPERM: syscall.EPERM, vfs.EROFS: syscall.EROFS,
 		vfs.ENOTEMPTY: syscall.ENOTEMPTY, vfs.ENOSYS: syscall.ENOSYS, vfs.EINVAL: syscall.EINVAL,
@@ -142,6 +225,7 @@ func linuxMount(r *homeRule) mountlib.MountFn {
 		}
 		r.attach(v)
 		f := &linuxFS{FS: mount.NewFS(v, opt), r: r, server: fusefs.New(c, nil)}
+		f.open.use()
 		ended := make(chan error, 1)
 		go func() {
 			err := f.server.Serve(f)

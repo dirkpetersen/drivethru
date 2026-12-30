@@ -88,3 +88,25 @@ func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	}
 	return splitForm(string(out), "\n", len(fields))
 }
+
+// chooseScript shows a list. Its arguments are title, text and the items,
+// which must differ from each other.
+const chooseScript = `function run(argv) {
+  const app = Application.currentApplication();
+  app.includeStandardAdditions = true;
+  app.activate();
+  const items = argv.slice(2);
+  const r = app.chooseFromList(items, {withTitle: argv[0], withPrompt: argv[1], defaultItems: items.slice(0, 1)});
+  return r === false ? '' : items.indexOf(r[0]);
+}`
+
+func choose(ctx context.Context, title, msg string, items []string) (string, error) {
+	out, err := exec.CommandContext(ctx, "osascript", append([]string{"-l", "JavaScript", "-e", chooseScript, title, msg}, items...)...).Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ErrCanceled
+	}
+	return string(out), nil
+}

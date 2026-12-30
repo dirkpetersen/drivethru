@@ -25,11 +25,13 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 - **SSH first.** Connect to HPC clusters and Linux servers over SSH with your SSH agent, your key files or a password, with Duo-style two-factor sign-in.
 - **Bastion hosts.** Reach servers that sit behind a jump host.
 - **Signs in once.** One authenticated SSH connection carries all file traffic, so you approve a Duo push once, not for every file.
-- **Reconnects on its own.** Laptop went to sleep or Wi-Fi dropped? DriveThru signs in again (silently if you use keys).
+- **Reconnects on its own.** Laptop went to sleep, Wi-Fi dropped or VPN off? DriveThru keeps trying and signs in again, with your keys or with the password you typed before (kept in memory only).
+- **Earlier versions.** Get back an old or deleted file from the snapshots of your storage system (Ceph, NetApp, ZFS and others).
+- **Nothing left behind.** If you shut down while files are still being uploaded, you are asked whether you want to wait.
 - **Starts when you log in** (on by default, a checkbox in the menu), so your drive is waiting when you sign in.
 - **Office ready.** rclone's full VFS cache keeps the files you open on your disk, so Word, Excel and PowerPoint open, edit and save files like on a local drive.
 - **Ransomware warning.** When files suddenly look encrypted, DriveThru stops all changes to the server and asks you first.
-- **Made for organizations.** Runs on managed computers only, signs in as the signed-in user, installs unattended, and upgrades from its **About** window.
+- **Made for organizations.** Runs on managed computers only, uses the user name of the organization, installs unattended, and upgrades from its **About** window.
 - **A single file.** Download one program; it copies itself to your `.local/bin` folder and starts in the tray.
 
 ## 📋 Requirements
@@ -37,7 +39,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | **OS** | Windows 10 or 11 (x64 or ARM64) | macOS 12 or later (Apple Silicon or Intel) | x64 or ARM64 with a system tray |
-| **Extra software** | [WinFsp](https://winfsp.dev). DriveThru offers to download and install it; you must be an administrator for that, once. | Nothing: DriveThru uses [macFUSE](https://macfuse.github.io) if you have it (recommended on shared Macs; needs its kernel extension, FSKit is not supported), else the NFS client built into macOS (read [the warning about shared Macs](https://dirkpetersen.github.io/drivethru/how-it-works/#shared-macs)) | FUSE (`fusermount3`), and `zenity` or `kdialog` for the dialogs |
+| **Extra software** | [WinFsp](https://winfsp.dev). DriveThru offers to download and install it; you must be an administrator for that, once. | Nothing: DriveThru uses [macFUSE](https://macfuse.github.io) if you have it (recommended on shared Macs; version 5.5.0 or newer, best with its kernel extension; DriveThru asks before it uses FSKit), else the NFS client built into macOS (read [the warning about shared Macs](https://dirkpetersen.github.io/drivethru/how-it-works/#shared-macs)) | The package `fuse3`, and `zenity` or `kdialog` for the dialogs ([how to install them](https://dirkpetersen.github.io/drivethru/install/#linux-packages)) |
 
 ## 📦 Installation
 
@@ -69,13 +71,13 @@ If the second line says `No such xattr`, all is well.
 
 ### Upgrading
 
-Choose **About DriveThru…** at the bottom of the menu. It asks GitHub for the latest release and offers to install it: DriveThru downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. DriveThru looks for new versions only when you open this window. The standard edition has no release files, so build it again instead.
+DriveThru looks for a new release on GitHub once a day, tells you once about each and offers to install it. You can also choose **About DriveThru…** at the bottom of the menu. For an upgrade, DriveThru downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. The standard edition has no release files, so build it again instead.
 
 ## 🚀 Quick start
 
 1. Start DriveThru. It asks for your drive:
    - **SSH server:** `login.cluster.example.edu`
-   - **User name:** your user name on that server (not asked in the Enterprise edition, which uses the name you are signed in with on your computer)
+   - **User name:** your user name on that server (the Enterprise edition asks only when your computer does not know it, for example on a Mac without Platform SSO)
    - **Bastion (jump) host:** only if you must go through one first, for example `me@bastion.example.edu`
    - **Service name:** the name of its folder on the drive (default: the first part of the server name)
    - **Folder:** leave empty for your home folder, or a path such as `/projects/mylab`
@@ -88,7 +90,7 @@ Choose **About DriveThru…** at the bottom of the menu. It asks GitHub for the 
 
 To add another server or folder, choose **Add Service…** in the menu. It appears next to the others on the same drive. Services on the same server with the same user name share one sign-in.
 
-Click the tray icon for **Open drive**, **Disconnect**, your services (each with **Open**, **Change…** and **Remove…**), **Add Service…**, **Change drive letter…** (Windows), **Use macFUSE** (Macs that have it), **Start when I log in**, **Quit** and **About DriveThru…**. **Change…** shows all settings of a service in one window.
+Click the tray icon for **Open drive**, **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Change drive letter…** (Windows), **Use macFUSE** (Macs that have it), **Start when I log in**, **Quit**, **Report a problem…** (a file and an email draft for your IT support) and **About DriveThru…**. **Change…** shows all settings of a service in one window.
 
 The color of the icon shows what happens with your files; the first line of the menu says it in words:
 
@@ -100,7 +102,7 @@ The color of the icon shows what happens with your files; the first line of the 
 | Red | A problem: an upload failed (DriveThru tries again), a service or the drive is not connected, or the ransomware warning stopped all changes |
 | Gray | Not connected |
 
-On Windows and macOS, point at the green icon to see the progress and the speed, for example *50%, 12.3 MiB/s*. Wait for blue before you shut down the computer or open a file you just saved on another one.
+On Windows and macOS, point at the green icon to see the progress and the speed, for example *50%, 12.3 MiB/s*. Wait for blue before you open a file you just saved on another computer.
 
 When the server sends a two-factor request, DriveThru shows a small window that says so, until you approve it on your phone.
 
@@ -113,7 +115,7 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | Option | Default |
 |---|---|
 | `--ssh-server` | required the first time |
-| `--username` | the signed-in user. The Enterprise edition ignores this option. |
+| `--username` | the signed-in user. In the Enterprise edition it counts only on Macs without Platform SSO and on Linux with a local account; without it, DriveThru asks the user once. |
 | `--bastion-host` | none |
 | `--service-name` | the first part of the server name. A service with the same name is replaced. |
 | `--folder` | your home folder on the server |
@@ -137,7 +139,7 @@ DriveThru uses its own SSH client (Go, no `ssh` program needed) and tries, in or
 2. Keys in a running SSH agent (Windows OpenSSH agent, `ssh-agent` on macOS and Linux)
 3. Your password, then two-factor (DriveThru picks Duo Push and waits for your approval)
 
-Passwords are never written to disk. On first contact DriveThru shows the server's fingerprint and asks you to confirm it, then remembers it in `~/.ssh/known_hosts`.
+Passwords are never written to disk. While DriveThru runs, it keeps an accepted password in memory to sign in again after sleep or a network change. On first contact DriveThru shows the server's fingerprint and asks you to confirm it, then remembers it in `~/.ssh/known_hosts`.
 
 DriveThru writes its server entry in OpenSSH format to `~/.ssh/config.d/drivethru` and includes it from `~/.ssh/config` (a backup is made first), so `ssh drivethru-<service>` works in a terminal too. If you already have a `Host` entry for the server, DriveThru uses yours and does not change it. You can also enter the name of the entry as the server. If yours has another user name, DriveThru makes its own entry with the same bastion, port and keys.
 
@@ -164,6 +166,7 @@ From the rclone [mount](https://rclone.org/commands/rclone_mount/) and VFS docum
 | `dir-cache-time` | `1m` | New files on the server show up within a minute. |
 | `vfs-fast-fingerprint` | on | SFTP checksums would read the whole file. |
 | `umask` | `007` | New files on the server are for you and your group (`660`, folders `770`), not for others. DriveThru starts the server's `sftp-server` this way; where a server does not allow that, its own umask applies. |
+| `vfs-case-insensitive` | on (Windows, macOS) | rclone's default there: `Report.docx` also finds `report.docx`. |
 | `network-mode` (Windows) | on | Windows treats `T:` as a network drive. |
 | `FileSecurity` (Windows) | your account | Files belong to your Windows account, with full access. Otherwise Office can open them read-only. The server still decides what you may really change. |
 
@@ -176,7 +179,7 @@ Saved files wait about 5 seconds on your computer before they go to the server. 
 
 A file looks encrypted when it is random data although its type (`.docx`, `.pdf`, `.txt`, …) or its earlier content says otherwise. Password-protected Office and PDF files do not count.
 
-This limits the damage; it does not replace backups. Up to 4 files can be changed before the warning, encryption that leaves the start of a file readable is not noticed, and a program that runs under your account can get around DriveThru. Keep snapshots or backups on the server.
+This limits the damage; it does not replace backups. Up to 4 files can be changed before the warning, encryption that leaves the start of a file readable is not noticed, and a program that runs under your account can get around DriveThru. Keep snapshots or backups on the server; DriveThru can [restore files from snapshots](https://dirkpetersen.github.io/drivethru/restore/).
 
 **For IT departments: a speed bump, not a wall.** Many storage systems accept SMB connections from any computer with a valid password, also from an infected standalone computer without endpoint security. The Enterprise edition of DriveThru runs only on managed computers, and SFTP lets remote users come in through a bastion host with two-factor sign-in. This helps only if you also restrict SMB, control access on the SSH server (other SFTP programs can connect too) and keep backups. [More about this](https://dirkpetersen.github.io/drivethru/ransomware/#a-speed-bump-in-a-ransomware-strategy).
 
@@ -201,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File make.ps1 check
 
 ### Enterprise and standard edition
 
-The default build is the **Enterprise edition**. It installs and runs only on computers that an organization manages, and it always signs in with the user name of the person signed in to the computer. The standard edition installs anywhere and lets you choose the user name:
+The default build is the **Enterprise edition**. It installs and runs only on computers that an organization manages, and it uses one user name for all servers: the name of the account on the computer (Windows, Macs with Platform SSO, Linux domain accounts), or the name the user gives once. The standard edition installs anywhere and lets you choose the user name:
 
 ```bash
 make windows linux ENTERPRISE=false     # dist/drivethru-standard-*
@@ -211,7 +214,13 @@ make windows linux ENTERPRISE=false     # dist/drivethru-standard-*
 powershell -ExecutionPolicy Bypass -File make.ps1 windows -Enterprise false
 ```
 
-A computer counts as managed when it is joined to an Active Directory domain or to Entra ID (Windows), enrolled in device management (macOS), or joined to a domain with `realmd` (Linux). A personal Windows PC with only a work account added does not count. Any organization counts, not one in particular.
+A computer counts as managed when one of these is true:
+
+- **Windows:** it is joined to an Active Directory domain or to Entra ID, or Microsoft Defender for Endpoint is running
+- **macOS:** it is enrolled in device management (MDM), Apple's Platform SSO is configured, or Jamf, Intune or Microsoft Defender for Endpoint is running
+- **Linux:** it is joined to a domain with `realmd`, or Microsoft Defender for Endpoint is running
+
+A personal Windows PC with only a work account added does not count. Any organization counts, not one in particular.
 
 ### Uploads to the home directory
 

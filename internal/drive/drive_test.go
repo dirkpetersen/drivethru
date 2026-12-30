@@ -135,6 +135,11 @@ func TestUseAccount(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	s = Service{}
+	if x := (Service{User: "old", Jump: "root@a,b"}); true {
+		if x.UseAccount(""); x.User != "" || x.Jump != "a,b" {
+			t.Errorf("unknown name: %+v", x)
+		}
+	}
 	if s.UseAccount("me"); s.Jump != "" {
 		t.Errorf("bastion made up: %+v", s)
 	}

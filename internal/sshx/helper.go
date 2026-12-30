@@ -32,7 +32,7 @@ import (
 // the version). Change it whenever the local protocol (user-name prefixes,
 // relay encoding, hold requests) changes in a way an older or newer peer
 // would misread.
-const HelperVersion = "1"
+const HelperVersion = "2"
 
 // socketName is the helper socket's file name.
 const socketName = "ssh-v" + HelperVersion + ".sock"
@@ -756,9 +756,9 @@ func DecodeRelay(instruction, prompt string, echo bool) (q Question, ok bool) {
 // EncodeRelayError encodes an upstream login failure as the instruction of a
 // zero-question keyboard-interactive challenge:
 // "drivethru-relay-error:<code>:<err.Error()>". The code is 2fa, hostkey, key,
-// nokey, password, denied or canceled when errors.Is matches ErrTwoFactor,
+// nokey, password, denied, canceled or net when errors.Is matches ErrTwoFactor,
 // ErrHostKeyMismatch, ErrKeyRejected, ErrNoKey, ErrPasswordRejected,
-// ErrAuthDenied or context.Canceled (checked in that order), else error.
+// ErrAuthDenied, context.Canceled or ErrUnreachable (checked in that order), else error.
 func EncodeRelayError(err error) string {
 	code := "error"
 	switch {
@@ -776,6 +776,8 @@ func EncodeRelayError(err error) string {
 		code = "denied"
 	case errors.Is(err, context.Canceled):
 		code = "canceled"
+	case errors.Is(err, ErrUnreachable):
+		code = "net"
 	}
 	return relayErrorPrefix + code + ":" + err.Error()
 }
@@ -819,6 +821,8 @@ func DecodeRelayError(instruction string) (error, bool) {
 		sentinel = ErrAuthDenied
 	case "canceled":
 		sentinel = context.Canceled
+	case "net":
+		sentinel = ErrUnreachable
 	case "error":
 	default:
 		return nil, false

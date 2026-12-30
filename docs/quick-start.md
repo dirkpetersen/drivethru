@@ -7,7 +7,7 @@ A *service* is a folder on an SSH server. At the first start DriveThru asks for 
 | Question | What to enter |
 |---|---|
 | **SSH server** | For example `login.cluster.example.edu` |
-| **User name** | Your user name on the server. The Enterprise edition does not ask: it uses the name you are signed in with on your computer. |
+| **User name** | Your user name on the server. The Enterprise edition asks only [when your computer does not know it](editions.md#user-names), and only once. |
 | **Bastion (jump) host** | Only if you must go through another server first. Otherwise leave it empty. |
 | **Service name** | The name of the folder on your drive. The default is the first part of the server name. |
 | **Folder** | A path such as `/projects/mylab`. Leave it empty for your home folder. |
@@ -32,7 +32,7 @@ With an SSH key there is nothing to do. Otherwise enter your password and approv
     Your files are in `~/drivethru/<service>`.
 
 !!! tip "Wait for blue"
-    Saved files go to the server a few seconds later. When the [icon](using.md#the-color-of-the-icon) is blue, everything is uploaded.
+    Saved files go to the server a few seconds later. When the [icon](using.md#the-color-of-the-icon) is blue, everything is uploaded. If you shut down earlier, you are asked whether you want to wait.
 
 ## Add more servers or folders
 

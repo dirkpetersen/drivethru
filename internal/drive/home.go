@@ -33,7 +33,7 @@ const goneTime = 10 * time.Minute
 
 // temporary matches the files (and, on macOS, folders) that programs make
 // while they save, or next to an open file.
-var temporary = regexp.MustCompile(`(?i)^(~\$.*|.*\.tmp|[0-9a-f]{8}|\.~lock\..*#|.*~|\..*\.sw[a-z]|4913|\.goutputstream-.*|\._.*|\.DS_Store|\.TemporaryItems|.*\.sb-[0-9a-z-]+|\.fuse_hidden.*|\.#.*|#.*#)$`)
+var temporary = regexp.MustCompile(`(?i)^(~\$.*|.*\.tmp|[0-9a-f]{8}|\.~lock\..*#|.*~|\..*\.sw[a-z]|4913|\.goutputstream-.*|\._.*|\.DS_Store|\.TemporaryItems|.*\.sb-[0-9a-z-]+|\.fuse_hidden.*|\.nfs\..*|\.#.*|#.*#)$`)
 
 // silent matches what the system itself tries to write.
 var silent = regexp.MustCompile(`(?i)^(desktop\.ini|thumbs\.db|autorun\.inf|\.Trash.*|\.Spotlight-.*|\.fseventsd|\.metadata_never_index.*|\.hidden)$`)
@@ -105,14 +105,16 @@ func (r *homeRule) remove(name string) {
 
 // create reports whether the file or folder name may be made.
 func (r *homeRule) create(name string) bool {
+	return r.allows(name) || r.refuse(cleanName(name))
+}
+
+// allows is create without telling the user.
+func (r *homeRule) allows(name string) bool {
 	if r == nil {
 		return true
 	}
 	name = cleanName(name)
-	if isTemporary(name) || r.there(name) || !r.inHome(path.Dir(name)) {
-		return true
-	}
-	return r.refuse(name)
+	return isTemporary(name) || r.there(name) || !r.inHome(path.Dir(name))
 }
 
 // rename reports whether from may become to.
@@ -171,20 +173,8 @@ func (h *serverHome) open() error {
 	if h.client != nil {
 		return nil
 	}
-	c := exec.Command(h.cmd[0], append(h.cmd[1:len(h.cmd):len(h.cmd)], "-s", "sftp")...)
-	in, err := c.StdinPipe()
-	if err != nil {
-		return err
-	}
-	out, err := c.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := c.Start(); err != nil {
-		return err
-	}
-	h.stop = func() { in.Close(); c.Process.Kill(); c.Wait() }
-	if h.client, err = sftp.NewClientPipe(out, in); err != nil {
+	var err error
+	if h.client, h.stop, err = openSFTP(h.cmd); err != nil {
 		return err
 	}
 	if h.home != "" {
@@ -203,6 +193,28 @@ func (h *serverHome) open() error {
 	}
 	h.home = home
 	return nil
+}
+
+// openSFTP starts cmd, which speaks SFTP. stop ends it.
+func openSFTP(cmd []string) (client *sftp.Client, stop func(), err error) {
+	c := exec.Command(cmd[0], append(cmd[1:len(cmd):len(cmd)], "-s", "sftp")...)
+	in, err := c.StdinPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := c.Start(); err != nil {
+		return nil, nil, err
+	}
+	stop = func() { in.Close(); c.Process.Kill(); c.Wait() }
+	if client, err = sftp.NewClientPipe(out, in); err != nil {
+		stop()
+		return nil, nil, err
+	}
+	return client, stop, nil
 }
 
 func (h *serverHome) shut() {

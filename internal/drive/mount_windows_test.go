@@ -247,7 +247,10 @@ func TestMacFUSEFallback(t *testing.T) {
 	fn, files := macFUSEFn, macFUSEFiles
 	t.Cleanup(func() { macFUSEFn, macFUSEFiles, macMount = fn, files, "" })
 	tries := 0
-	macFUSEFn = func(r *homeRule) mountlib.MountFn {
+	macFUSEFn = func(r *homeRule, fskit bool) mountlib.MountFn {
+		if fskit != (macMount == MacFSKit) {
+			t.Errorf("setting %q: FSKit %v", macMount, fskit)
+		}
 		return func(v *vfs.VFS, _ string, _ *mountlib.Options) (<-chan error, func() error, string, error) {
 			r.attach(v)
 			tries++
@@ -259,11 +262,11 @@ func TestMacFUSEFallback(t *testing.T) {
 		t.Error("installed without its files")
 	}
 	macFUSEFiles = []string{t.TempDir()}
-	for _, set := range []string{"", MacNFS, MacFUSE} {
+	for _, set := range []string{"", MacNFS, MacFUSE, MacFSKit} {
 		tries, macMount = 0, set
 		root := mountLocal(t)
 		want := 0
-		if set == MacFUSE {
+		if set == MacFUSE || set == MacFSKit {
 			want = 1
 		}
 		if tries != want || lastMounted.MacFUSE {
@@ -361,5 +364,35 @@ func TestUploadProgress(t *testing.T) {
 	t.Logf("%d times between 0 and 100%%, up to %.0f MiB/s", between, speed/(1<<20))
 	if between == 0 || m.f.sent.Load() < 700<<20 {
 		t.Errorf("no progress seen; %d bytes counted", m.f.sent.Load())
+	}
+}
+
+// TestStore: a restored file goes to the drive like any other change.
+func TestStore(t *testing.T) {
+	root := mountLocal(t)
+	m := lastMounted
+	from := filepath.Join(t.TempDir(), "old")
+	if err := os.WriteFile(from, []byte("old version"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "one", "a.txt"), []byte("a much longer new version"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Exists("one/a.txt") || m.Exists("one/b.txt") {
+		t.Error("Exists is wrong")
+	}
+	for _, n := range []string{"a.txt", "b.txt"} {
+		if err := m.Store(from, "one/"+n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Unmount(); err != nil {
+		t.Error(err)
+	}
+	lastMounted = nil
+	for _, n := range []string{"a.txt", "b.txt"} {
+		if b, err := os.ReadFile(filepath.Join(localOne, n)); err != nil || string(b) != "old version" {
+			t.Errorf("%s: %q, %v", n, b, err)
+		}
 	}
 }

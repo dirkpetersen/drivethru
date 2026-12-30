@@ -3,7 +3,7 @@
 | | Enterprise (default) | Standard |
 |---|---|---|
 | **Runs on** | Computers that an organization manages | Any computer |
-| **User name on the server** | Always the signed-in user of the computer, also on bastion hosts | You choose |
+| **User name on the server** | One name for all servers and bastion hosts, see [User names](#user-names) | You choose for each service |
 | **Release files** | Yes | No, build it yourself |
 | **Upgrade in About** | Yes | Shows that there is a new version |
 
@@ -13,9 +13,11 @@ Everything else is the same.
 
 | System | Managed means |
 |---|---|
-| Windows | Joined to an Active Directory domain or to Entra ID. A personal PC with only a work account added does not count. |
-| macOS | Enrolled in mobile device management (MDM), for example Jamf or Intune. See [how to check a Mac](deploy-macs.md#before-you-start). |
-| Linux | Joined to a domain with `realmd` |
+| Windows | Joined to an Active Directory domain or to Entra ID, or Microsoft Defender for Endpoint is running. A personal PC with only a work account added does not count. |
+| macOS | Enrolled in mobile device management (MDM), Apple's Platform SSO is configured, or Jamf, Intune or Microsoft Defender for Endpoint is running. See [how to check a Mac](deploy-macs.md#before-you-start). |
+| Linux | Joined to a domain with `realmd`, or Microsoft Defender for Endpoint is running |
+
+One of these is enough. Defender for Endpoint counts only when it is connected ("onboarded") to an organization, not the Defender that is part of Windows or the one for home users.
 
 Any organization counts, not one in particular. The check runs at every start, before anything is installed.
 
@@ -24,7 +26,19 @@ Any organization counts, not one in particular. The check runs at every start, b
 
 ## User names
 
-The Enterprise edition signs in with the short name of the signed-in user, without the domain: `CORP\jdoe` becomes `jdoe`. On computers with only Entra ID it is the part of the sign-in name before the `@`. User names in saved settings are corrected, and `--username` is ignored.
+The Enterprise edition uses one user name for all servers and bastion hosts: the one you have at your organization.
+
+| Computer | User name |
+|---|---|
+| Windows | The name you are signed in with. DriveThru never asks. |
+| macOS with Apple's Platform SSO | The name of your account on the Mac. DriveThru does not ask. |
+| macOS without Platform SSO | Your account on the Mac can have another name, so DriveThru asks once. |
+| Linux, joined to a domain, with a domain account | The name you are signed in with. DriveThru does not ask. |
+| Other Linux computers and local accounts | DriveThru asks once. |
+
+The domain is left out: `CORP\jdoe` and `jdoe@example.edu` become `jdoe`. On Windows computers with only Entra ID it is the part of the sign-in name before the `@`.
+
+Where DriveThru asks, you can correct the name with **Change…** in the menu of any service; it then changes for all of them. For an [unattended setup](unattended.md), `--username` gives the name. Where DriveThru does not ask, user names in saved settings are corrected and `--username` is ignored.
 
 ## Build the standard edition
 

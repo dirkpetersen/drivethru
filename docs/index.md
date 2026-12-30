@@ -49,11 +49,27 @@
 
     [:lucide-arrow-right: Ransomware warning](ransomware.md)
 
+-   :lucide-history:{ .lg .middle } **Earlier versions**
+
+    ---
+
+    Get back an old or deleted file yourself, if your storage keeps snapshots.
+
+    [:lucide-arrow-right: Earlier versions](restore.md)
+
+-   :lucide-refresh-cw:{ .lg .middle } **Reconnects by itself**
+
+    ---
+
+    After sleep, a new network or a VPN, the drive comes back without a question.
+
+    [:lucide-arrow-right: When the connection is lost](using.md#when-the-connection-is-lost)
+
 -   :lucide-building-2:{ .lg .middle } **Made for organizations**
 
     ---
 
-    Runs only on managed computers, signs in as the signed-in user and installs unattended.
+    Runs only on managed computers, uses the user name of your organization and installs unattended.
 
     [:lucide-arrow-right: For IT](editions.md)
 

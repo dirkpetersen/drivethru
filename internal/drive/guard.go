@@ -173,6 +173,7 @@ type guardedFs struct {
 	open     openFiles
 	sent     atomic.Int64 // bytes uploaded so far
 	once     sync.Once
+	names    names
 }
 
 func (g *Guard) wrap(f rfs.Fs) *guardedFs {
@@ -208,6 +209,7 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 
 // close ends the uploads that wait. They stay in the cache.
 func (f *guardedFs) close() {
+	f.names.close()
 	f.once.Do(func() {
 		close(f.closed)
 		for _, h := range f.homes {
@@ -250,8 +252,13 @@ func (f *guardedFs) wait(ctx context.Context) error {
 	}
 }
 
+var errAside = errors.New("this file was replaced or deleted")
+
 // admit looks at an upload and returns when it may go to the server.
 func (f *guardedFs) admit(ctx context.Context, in io.Reader, src rfs.ObjectInfo) (io.Reader, error) {
+	if f.names.isAside(src.Remote()) {
+		return nil, errAside
+	}
 	if err := f.wait(ctx); err != nil {
 		return nil, err
 	}

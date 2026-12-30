@@ -38,6 +38,9 @@ import (
 //     of the free disk space (autoCacheSize); 10 GiB is for when that is unknown.
 //     The user can set all three (CacheLimits).
 //   - vfs_write_back 5s: saves go to the server 5 s after the file is closed.
+//   - vfs_handle_caching 0: with rclone's default a file stays open for 5 s
+//     after a program closed it, and on Windows a file that is saved by a
+//     rename in that time ends up empty (see renameFile).
 //   - Windows network_mode with volname \\sshfs\DriveThru: Explorer treats the
 //     drive as a network drive (no thumbnails of large remote files).
 var vfsSettings = map[string]string{
@@ -49,6 +52,7 @@ var vfsSettings = map[string]string{
 	"vfs_cache_min_free_space": "2Gi",
 	"vfs_write_back":           "5s",
 	"vfs_read_ahead":           "16Mi",
+	"vfs_handle_caching":       "0",
 	"umask":                    "007", // as sshx.Exec sets on the server: nothing for others
 }
 
@@ -99,6 +103,7 @@ type Mounted struct {
 	Failed   map[string]error // by name, the services that could not be opened
 	Left     int              // files still waiting for their upload after Unmount
 	MacFUSE  bool             // it uses macFUSE, not NFS
+	FSKit    bool             // macFUSE works through FSKit
 
 	progress progress
 }
@@ -287,10 +292,10 @@ func mountFs(d Drive, f *guardedFs) (*Mounted, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.MacMount == MacFUSE && MacFUSEInstalled() {
-		mp := mountlib.NewMountPoint(macFUSEFn(f.home), point, f, &mopt, &vopt)
+	if fskit := d.MacMount == MacFSKit; (fskit || d.MacMount == MacFUSE) && MacFUSEInstalled() {
+		mp := mountlib.NewMountPoint(macFUSEFn(f.home, fskit), point, f, &mopt, &vopt)
 		if _, err = mp.Mount(); err == nil {
-			return &Mounted{mp: mp, f: f, Point: point, MacFUSE: true}, nil
+			return &Mounted{mp: mp, f: f, Point: point, MacFUSE: true, FSKit: fskit}, nil
 		}
 		rfs.Errorf(nil, "macFUSE does not work, using NFS: %v", err)
 		if point, err = d.MountPoint(); err != nil { // the folder may be gone

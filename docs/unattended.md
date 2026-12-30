@@ -11,7 +11,7 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | Option | Default |
 |---|---|
 | `--ssh-server` | Required the first time |
-| `--username` | The signed-in user. The Enterprise edition ignores this option. |
+| `--username` | The signed-in user. In the Enterprise edition it counts only [where DriveThru would ask](editions.md#user-names), on some Macs and Linux computers. Without it, DriveThru asks the user once. |
 | `--bastion-host` | None |
 | `--service-name` | The first part of the server name. A service with the same name is replaced. |
 | `--folder` | The home folder on the server |
@@ -27,7 +27,7 @@ Without `--unattended`, the same options fill in the setup questions.
 
 ### Cache
 
-The three cache options have the names and the notation of [rclone](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
+The three cache options have the names and the notation of [rclone mount](https://rclone.org/commands/rclone_mount/), which explains them in detail under [VFS File Caching](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
 
 ```powershell
 drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-max-age 7d --vfs-cache-min-free-space 5G
@@ -39,6 +39,10 @@ drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-ma
 
 A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values are kept until you set them again; `auto` goes back to the default.
 
+### Other rclone options
+
+DriveThru has [rclone mount](https://rclone.org/commands/rclone_mount/) built in. Its other options cannot be changed: `RCLONE_*` variables and an `rclone.conf` have no effect. [Settings in detail](cache.md#settings-in-detail) lists the values that differ from rclone's defaults and the reason for each.
+
 ## Deploy it
 
 !!! important "Run it as the user, not as SYSTEM"
@@ -47,11 +51,13 @@ A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values 
 1. Install [WinFsp](https://github.com/winfsp/winfsp/releases) first, as an administrator or with your management tool.
 2. Run DriveThru in the context of the user, for example from a logon script.
 
-If WinFsp is missing, DriveThru installs it only when it already has administrator rights. Without them it shows no prompt, changes nothing and ends with exit code 1.
+**On Linux**, install the package `fuse3` and `zenity` or `kdialog` first. See [Linux packages](install.md#linux-packages).
+
+On Windows, if WinFsp is missing, DriveThru installs it only when it already has administrator rights. Without them it shows no prompt, changes nothing and ends with exit code 1.
 
 **On Macs**, use the script in [Deploy on Macs](deploy-macs.md), with Jamf, Intune or another management system.
 
-On a Mac, nobody is asked about macFUSE. When it is installed but does not work, for example because its kernel extension is not allowed, DriveThru uses NFS. The FSKit mode of macFUSE is not supported. Read [the warning about shared Macs](how-it-works.md#shared-macs) first.
+On a Mac, the setup does not ask about macFUSE. When its kernel extension does not work, DriveThru uses NFS, and on macOS 15.4 or later it asks the user once, after connecting, whether to use [FSKit](how-it-works.md#macfuse) instead. `--no-mac-fuse` prevents this question. Read [the warning about shared Macs](how-it-works.md#shared-macs) first.
 
 Signing in to the server can still ask the user for a password or a two-factor approval. SSH keys avoid that.
 
@@ -81,6 +87,6 @@ $p.ExitCode
 | To | Why |
 |---|---|
 | Your SSH servers, usually port 22 | Files and sign-in |
-| `api.github.com`, `github.com` and GitHub's download servers | Only to install WinFsp, and when a user opens **About DriveThru…** |
+| `api.github.com`, `github.com` and GitHub's download servers | To install WinFsp, and to look for a new version: once a day, and when a user opens **About DriveThru…** |
 
-DriveThru sends no usage data.
+DriveThru sends no usage data. If a computer cannot reach GitHub, everything else works.

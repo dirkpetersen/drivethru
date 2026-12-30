@@ -55,7 +55,9 @@ jobs:
           go-version-file: go.mod
       - name: Install macFUSE (its headers, and to test DriveThru where it is installed)
         run: brew install --cask macfuse
-      - run: go vet ./... && go vet -tags cmount ./... && go test -tags cmount ./internal/... && go test -tags cmount -run 'Setup|MacFUSE' ./cmd/drivethru
+      - run: go vet ./... && go vet -tags cmount ./... && go test -tags cmount ./internal/... && go test -tags cmount -run 'Setup|MacFUSE|Retry|Passwords|Lost|Restore|Report' ./cmd/drivethru
+      - name: Signs of a managed Mac (there are none here)
+        run: go test -count=1 -v -run 'ThisComputer' ./internal/managed
       - run: make mac
       - name: Every dialog opens
         run: go test -count=1 -run TestDialogsOpen -v ./internal/dialog
@@ -94,3 +96,8 @@ jobs:
         env:
           TMPDIR: /tmp
           DRIVETHRU_MAC_MOUNT: macfuse
+      - name: Live test (FSKit; its extension is off on these Macs, so NFS must take over)
+        run: make live TARGET=$USER@localhost
+        env:
+          TMPDIR: /tmp
+          DRIVETHRU_MAC_MOUNT: fskit

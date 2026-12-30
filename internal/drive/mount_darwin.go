@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"sync/atomic"
+	"time"
 
 	"github.com/go-git/go-billy/v5"
 	"github.com/rclone/rclone/cmd/mountlib"
@@ -21,21 +22,42 @@ func init() { mountFn = macMount }
 // macFS is rclone's file system with the home rule in front.
 type macFS struct {
 	*nfs.FS
-	r *homeRule
+	r    *homeRule
+	v    *vfs.VFS
+	left *leftovers
 }
 
 func (f macFS) Create(name string) (billy.File, error) {
 	if !f.r.create(name) {
 		return nil, os.ErrPermission
 	}
-	return f.FS.Create(name)
+	return f.open(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, func() (billy.File, error) { return f.FS.Create(name) })
 }
 
 func (f macFS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
 	if flag&os.O_CREATE != 0 && !f.r.create(name) {
 		return nil, os.ErrPermission
 	}
-	return f.FS.OpenFile(name, flag, perm)
+	return f.open(name, flag, func() (billy.File, error) { return f.FS.OpenFile(name, flag, perm) })
+}
+
+func (f macFS) Open(name string) (billy.File, error) {
+	return f.open(name, os.O_RDONLY, func() (billy.File, error) { return f.FS.Open(name) })
+}
+
+func (f macFS) open(name string, flags int, do func() (billy.File, error)) (billy.File, error) {
+	return openFile(f.v, name, flags, func() (vfs.Handle, error) {
+		b, err := do()
+		if err != nil {
+			return nil, err
+		}
+		h, ok := b.(vfs.Handle)
+		if !ok {
+			b.Close()
+			return nil, os.ErrInvalid
+		}
+		return h, nil
+	})
 }
 
 func (f macFS) MkdirAll(name string, perm os.FileMode) error {
@@ -56,24 +78,34 @@ func (f macFS) Rename(from, to string) error {
 	if !f.r.rename(from, to) {
 		return os.ErrPermission
 	}
-	return f.FS.Rename(from, to)
+	err := renameFile(f.v, from, to, func() error { return f.FS.Rename(from, to) })
+	if err == nil {
+		f.left.renamed(from, to)
+	}
+	return err
 }
 
 func (f macFS) Remove(name string) error {
 	f.r.remove(name)
-	return f.FS.Remove(name)
+	err := removeFile(f.v, name, func() error { return f.FS.Remove(name) })
+	if err == nil {
+		f.left.removed(name)
+	}
+	return err
 }
 
 // macHandler gives the NFS server macFS where rclone's handler has its own
 // file system.
 type macHandler struct {
 	gonfs.Handler
-	r *homeRule
+	r    *homeRule
+	v    *vfs.VFS
+	left *leftovers
 }
 
 func (h macHandler) wrap(f billy.Filesystem) billy.Filesystem {
 	if n, ok := f.(*nfs.FS); ok {
-		return macFS{n, h.r}
+		return macFS{n, h.r, h.v, h.left}
 	}
 	return f
 }
@@ -121,8 +153,9 @@ func macMount(r *homeRule) mountlib.MountFn {
 		if err != nil {
 			return nil, nil, "", err
 		}
+		left := &leftovers{}
 		ended := make(chan error, 2)
-		go func() { ended <- gonfs.Serve(l, macHandler{h, r}) }()
+		go func() { ended <- gonfs.Serve(l, macHandler{h, r, v, left}) }()
 		_, port, err := net.SplitHostPort(l.Addr().String())
 		if err != nil {
 			l.Close()
@@ -146,6 +179,7 @@ func macMount(r *homeRule) mountlib.MountFn {
 		}
 		unmount := func() error {
 			if outside.Load() {
+				left.clean(v, 10*time.Second)
 				return nil
 			}
 			out, err := exec.Command("diskutil", "umount", "force", point).CombinedOutput()
@@ -153,6 +187,7 @@ func macMount(r *homeRule) mountlib.MountFn {
 			if err != nil {
 				return fmt.Errorf("%s: failed to unmount the NFS volume: %w", bytes.TrimSpace(out), err)
 			}
+			left.clean(v, 10*time.Second)
 			return closeErr
 		}
 		return ended, unmount, point, nil
