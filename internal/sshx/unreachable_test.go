@@ -42,12 +42,13 @@ func TestUnreachable(t *testing.T) {
 			c.Close()
 		}
 	}()
-	if err := dial(l.Addr().String(), "pw"); !errors.Is(err, ErrUnreachable) {
-		t.Errorf("hung up: %v", err)
+	err = dial(l.Addr().String(), "pw")
+	if got, _ := DecodeRelayError(EncodeRelayError(err)); !errors.Is(err, ErrHungUp) || !errors.Is(got, ErrHungUp) || !errors.Is(got, ErrUnreachable) {
+		t.Errorf("hung up: %v, after the relay: %v", err, got)
 	}
 	l.Close()
 	err = dial(l.Addr().String(), "pw")
-	if !errors.Is(err, ErrUnreachable) {
+	if !errors.Is(err, ErrUnreachable) || errors.Is(err, ErrHungUp) {
 		t.Errorf("nothing listens: %v", err)
 	}
 	if got, ok := DecodeRelayError(EncodeRelayError(err)); !ok || !errors.Is(got, ErrUnreachable) || !strings.Contains(got.Error(), "connecting to") {

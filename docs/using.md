@@ -40,10 +40,10 @@ If you wait, shut down again when the icon is blue. If you go on, no saved file 
 | **Change drive letter…** | Windows only. |
 | **Use macFUSE** | Only on a Mac with [macFUSE](how-it-works.md#macfuse). Off means NFS. |
 | **Start when I log in** | On by default. |
-| **Quit DriveThru** | Disconnects and quits. |
 | **Report a problem…** | Makes a [report for your IT support](#report-a-problem). |
 | **Upgrade to …** | Only when there is a [new version](install.md#upgrade). |
 | **About DriveThru…** | Version, credits, and [upgrade](install.md#upgrade). |
+| **Quit DriveThru** | Disconnects and quits. |
 
 **Change…** shows all settings of a service in one window. The drive disconnects for a moment when you save. **Remove…** removes the service from your drive; the files on the server stay.
 
@@ -60,6 +60,7 @@ Windows and programs that only read files, such as File Explorer, do not hold up
 After sleep, or when you change the network or start a VPN, DriveThru signs in again by itself. You do not have to choose anything.
 
 - **There is no network, or the server cannot be reached:** the icon is red, and the menu says *No connection to hpc, trying again*. DriveThru tries after 10, 20 and 40 seconds, and then every minute, for as long as it takes. After sleep it tries at once. This also works when there was no network yet when DriveThru started.
+- **The server closes the connection at once:** it may be blocking your computer because of too many connections. DriveThru tries again after 1, 5 and 15 minutes, then stops and tells you. Wait some time, or ask the support of the server, then choose **Connect again**, or **Connect** when there is no drive.
 - **The drive stays.** Files that you have open keep their data. Saved files wait on your computer and are uploaded later. Files that are not in the cache cannot be opened until the connection is back.
 - **Your password:** with SSH keys there is no question. If you typed a password, DriveThru uses it again, so you do not type it twice. See [Passwords](sign-in.md#passwords). If your server asks for two-factor sign-in, you get a new request on your phone.
 - **The server refuses the sign-in:** DriveThru stops trying and tells you. More tries could lock your account, or send one request after the other to your phone. Choose the service in the menu, then **Connect again**.
@@ -72,7 +73,7 @@ If some services connect and others cannot be reached at the start, for example 
 
 - the versions of DriveThru and of the system
 - the state of the drive and the settings
-- a connection test for each service: whether the server, or the bastion host in front of it, answers
+- a connection test for each service: whether the server, or the bastion host in front of it, answers (not when you are signed in)
 - the end of the [log](cache.md#where-things-are)
 
 The file has names of servers, folders and files, and your user name. It has no passwords, no keys and no contents of files.

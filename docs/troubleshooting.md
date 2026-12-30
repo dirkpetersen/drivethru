@@ -8,7 +8,7 @@ The first line of the menu says what is going on. Details are in the [log](cache
 |---|---|
 | *Upload failed, trying again* | The server refused a file or cannot be reached. DriveThru keeps trying. Common reasons: no write permission in that folder, a full disk or quota on the server, or no network. The log names the file. |
 | *No connection to …, trying again* | The network or the VPN is off, or the server is down. DriveThru connects by itself when it is back. See [When the connection is lost](using.md#when-the-connection-is-lost). |
-| *No connection to …* | The server refused the sign-in. Choose the service in the menu, then **Connect again**. |
+| *No connection to …* | The server refused the sign-in, or closed the connection several times and may be [blocking your computer](using.md#when-the-connection-is-lost). Choose the service in the menu, then **Connect again**, or **Connect** when there is no drive. |
 | *Not connected: there was a problem* | Choose **Connect** to try again. |
 | *Changes stopped: files look encrypted* | See [Ransomware warning](ransomware.md). |
 | *Connected: …* | One service is missing: it is marked *(not connected)* in the menu. Choose it, then **Connect again**. |

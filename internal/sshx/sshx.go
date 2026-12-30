@@ -231,6 +231,17 @@ type unreachable struct{ error }
 func (u unreachable) Is(target error) bool { return target == ErrUnreachable }
 func (u unreachable) Unwrap() error        { return u.error }
 
+// ErrHungUp is the kind of ErrUnreachable where the server answered and then
+// closed the connection. It may be blocking the user's address, and more tries
+// can make that worse.
+var ErrHungUp error = unreachable{errors.New("the server closed the connection")}
+
+// hungUpError marks err as ErrHungUp and keeps its text.
+type hungUpError struct{ error }
+
+func (h hungUpError) Is(target error) bool { return target == ErrHungUp || target == ErrUnreachable }
+func (h hungUpError) Unwrap() error        { return h.error }
+
 // IsDuoMenu reports whether a keyboard-interactive question is a Duo-style 2FA
 // menu (e.g. "Passcode or option (1-3): "), case-insensitive.
 func IsDuoMenu(question string) bool {
@@ -590,7 +601,10 @@ func login(ctx context.Context, conn net.Conn, addr string, pr Prompter, opts Lo
 				}
 				err := fmt.Errorf("ssh login to %s: %w", addr, r.err)
 				var ne net.Error
-				if !kiAttempted.Load() && (hungUp(r.err) || errors.As(r.err, &ne)) {
+				if !kiAttempted.Load() && (hungUp(r.err) || closedEarly(r.err)) {
+					return nil, hungUpError{err}
+				}
+				if !kiAttempted.Load() && errors.As(r.err, &ne) {
 					return nil, unreachable{err}
 				}
 				return nil, err

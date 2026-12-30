@@ -21,7 +21,7 @@ func TestRetry(t *testing.T) {
 		t.Error("the first try is not due")
 	}
 	for _, want := range []time.Duration{10, 20, 40, 60, 60} {
-		r.failed(now)
+		r.failed(now, sshx.ErrUnreachable)
 		if got := r.next.Sub(now); got != want*time.Second {
 			t.Errorf("waits %v, want %d s", got, want)
 		}
@@ -31,6 +31,32 @@ func TestRetry(t *testing.T) {
 	}
 	if r.gaveUp = true; r.due(now.Add(time.Hour)) {
 		t.Error("tries again after the server refused")
+	}
+}
+
+// TestRetryHungUp: a server that closes the connection may be blocking the
+// user, so DriveThru waits longer, also after sleep, and stops after a few tries.
+func TestRetryHungUp(t *testing.T) {
+	now := time.Now()
+	r := &retry{}
+	for _, want := range []time.Duration{1, 5, 15} {
+		r.failed(now, sshx.ErrHungUp)
+		if got := r.next.Sub(now); got != want*time.Minute || r.gaveUp {
+			t.Errorf("waits %v, want %d min; gave up: %v", got, want, r.gaveUp)
+		}
+	}
+	a := &app{lost: map[string]*retry{"h": r}}
+	if a.retryNow(now.Add(time.Minute), true) {
+		t.Error("sleep shortens the pause")
+	}
+	if r.failed(now, sshx.ErrHungUp); !r.gaveUp {
+		t.Error("never stops")
+	}
+	if r = (&retry{}); true {
+		r.failed(now, sshx.ErrAuthDenied)
+	}
+	if !r.gaveUp {
+		t.Error("tries again after a refused sign-in")
 	}
 }
 

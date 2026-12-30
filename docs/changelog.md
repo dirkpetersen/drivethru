@@ -6,6 +6,14 @@
 
 - After you quit DriveThru, its background process for SSH connections kept running for 10 minutes. Now it ends at once, also when DriveThru crashes or is ended in Task Manager. You sign in again when you start DriveThru.
 - On Windows, a second upgrade without a restart of the computer in between failed with *The upgrade did not work* and a message about renaming `drivethru.exe`. The older version does the upgrade, so v1.1.0 and v1.2.0 can still show this once: restart the computer, then upgrade.
+- When the connection was lost, every program that looked at the drive, such as File Explorer, made DriveThru connect to the server again. So many connections can make a server block your computer. Now only DriveThru itself signs in again, with [pauses](using.md#when-the-connection-is-lost).
+
+**Changed**
+
+- When a server closes the connection before the sign-in, DriveThru waits longer between tries, stops after a few, and tells you that the server may be blocking your computer.
+- **Report a problem…** does not test the connection to a server where you are signed in.
+- The log is easier to read: a folder that you may not open is named once, and a harmless message about symlinks is gone. The log of the SSH helper no longer grows without a limit.
+- **Quit DriveThru** is now the last entry in the menu, after **About DriveThru…**.
 
 ## v1.2.0
 

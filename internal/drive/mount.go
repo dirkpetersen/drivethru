@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -356,5 +357,8 @@ func InitLog(path string) error {
 		return err
 	}
 	rlog.InitLogging()
+	h := quiet{rlog.Handler, &seen{}}
+	rfs.SetLogger(h)
+	slog.SetDefault(slog.New(h))
 	return nil
 }
