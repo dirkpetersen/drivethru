@@ -21,7 +21,7 @@ With an SSH key there is nothing to do. Otherwise enter your password and approv
 
 === "Windows"
 
-    File Explorer shows the drive **DriveThru (\\\\sshfs)**. Your files are in `T:\<service>`.
+    File Explorer shows the drive **DriveThru (\\\\rclone)**. Your files are in `T:\<service>`.
 
 === "macOS"
 

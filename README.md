@@ -20,7 +20,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 
 ## ✨ Features
 
-- **One drive for all your servers.** Each service is a folder on the same drive: `T:\hpc`, `T:\lab`. Windows shows the drive as **DriveThru (\\sshfs)**; on macOS and Linux it is a folder. It works in Office, Explorer, Finder and every other app.
+- **One drive for all your servers.** Each service is a folder on the same drive: `T:\hpc`, `T:\lab`. Windows shows the drive as **DriveThru (\\rclone)**; on macOS and Linux it is a folder. It works in Office, Explorer, Finder and every other app.
 - **Lives in the tray / menu bar.** One click to connect or disconnect; the color of the icon shows whether your files are uploaded.
 - **SSH first.** Connect to HPC clusters and Linux servers over SSH with your SSH agent, your key files or a password, with Duo-style two-factor sign-in.
 - **Bastion hosts.** Reach servers that sit behind a jump host.

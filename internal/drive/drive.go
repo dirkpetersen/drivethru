@@ -39,8 +39,11 @@ type Service struct {
 }
 
 // UNC is the network path Windows shows for the drive. Windows needs a
-// share name after the server name; Explorer shows it first: DriveThru (\\sshfs).
-const UNC = `\\sshfs\DriveThru`
+// share name after the server name; Explorer shows it first: DriveThru (\\rclone).
+const UNC = `\\rclone\DriveThru`
+
+// OldUNC is what it was up to v1.2.3. Users may still have such paths.
+const OldUNC = `\\sshfs\DriveThru`
 
 // Dir is DriveThru's settings folder.
 func Dir() (string, error) {

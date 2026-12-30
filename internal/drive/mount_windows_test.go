@@ -34,7 +34,7 @@ func mountRule(t *testing.T, r *homeRule) string {
 		t.Skip("WinFsp is not installed")
 	}
 	t.Setenv("LocalAppData", t.TempDir()) // the VFS cache; not the user's own
-	share = `\\sshfs\DriveThruTest`
+	share = `\\rclone\DriveThruTest`
 	if err := initRclone(); err != nil {
 		t.Fatal(err)
 	}

@@ -65,6 +65,7 @@ func TestFindPath(t *testing.T) {
 		tests[`T:\storage\lab\a b\Report.docx`] = doc
 		tests[`t:\Storage\lab\.snap\daily-2\a b\Report.docx`] = doc
 		tests[drive.UNC+`\storage\lab\a b\Report.docx`] = doc
+		tests[drive.OldUNC+`\storage\lab\a b\Report.docx`] = doc
 		tests[`C:\Users\me`] = "|||this path is not on the DriveThru drive"
 		tests[`\\server\share`] = "|||this path is not on the DriveThru drive"
 	}

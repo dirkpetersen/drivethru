@@ -42,7 +42,7 @@ import (
 //   - vfs_handle_caching 0: with rclone's default a file stays open for 5 s
 //     after a program closed it, and on Windows a file that is saved by a
 //     rename in that time ends up empty (see renameFile).
-//   - Windows network_mode with volname \\sshfs\DriveThru: Explorer treats the
+//   - Windows network_mode with volname \\rclone\DriveThru: Explorer treats the
 //     drive as a network drive (no thumbnails of large remote files).
 var vfsSettings = map[string]string{
 	"vfs_cache_mode":           "full",

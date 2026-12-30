@@ -13,6 +13,7 @@
 **Changed**
 
 - The window of [Restore earlier version…](restore.md#get-a-file-back) on Windows shows all files of a folder, not only those with an earlier version, and says how many snapshots have the folder. It lists only the snapshots in which a file is different.
+- Windows shows the drive as **DriveThru (\\\\rclone)**, not *(\\\\sshfs)*. The drive letter stays the same. Shortcuts and links that begin with `\\sshfs\DriveThru` stop working: use the drive letter, or `\\rclone\DriveThru`.
 
 **Fixed**
 

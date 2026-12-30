@@ -106,7 +106,7 @@ func (a *app) restorePath(name string) {
 func serviceOf(point, name string) (string, bool) {
 	roots := []string{point}
 	if runtime.GOOS == "windows" {
-		roots = append(roots, drive.UNC)
+		roots = append(roots, drive.UNC, drive.OldUNC)
 	}
 	for _, r := range roots {
 		if rest, ok := belowRoot(r, name); ok {

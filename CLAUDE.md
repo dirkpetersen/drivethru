@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What DriveThru is
 
-A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH servers ("services") as ONE drive with a folder per service: `T:` on Windows (network mode, `\\sshfs\DriveThru`), `/Volumes/drivethru` or `~/drivethru` on macOS (macFUSE if installed, else rclone NFS mount), `~/drivethru` on Linux (FUSE). It embeds rclone v1.76.1 as a library (sftp and combine backends, VFS cache, mount). README.md is the user-facing description; keep it true to the code.
+A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH servers ("services") as ONE drive with a folder per service: `T:` on Windows (network mode, `\\rclone\DriveThru`), `/Volumes/drivethru` or `~/drivethru` on macOS (macFUSE if installed, else rclone NFS mount), `~/drivethru` on Linux (FUSE). It embeds rclone v1.76.1 as a library (sftp and combine backends, VFS cache, mount). README.md is the user-facing description; keep it true to the code.
 
 ## Owner decisions (2026-12-08)
 
@@ -13,7 +13,7 @@ A Go tray (Windows, Linux) and menu bar (macOS) app that shows folders on SSH se
 - rclone is used as a Go library, never as a subprocess.
 - Platforms: Windows, macOS and Linux. Windows was built first.
 - Single-file install: the binary copies itself to `~/.local/bin/drivethru(.exe)`, starts that copy and exits; the copy runs in the tray.
-- One drive letter for all services (2026-12-28): `\\sshfs\DriveThru` (so Explorer shows "DriveThru" first), one folder per service. The Windows letter defaults to the first free one counting down from `T`. A service's name defaults to the host's first label; its root defaults to the home folder.
+- One drive letter for all services (2026-12-28): `\\rclone\DriveThru` (owner, 2026-12-30; `\\sshfs\DriveThru` before) (so Explorer shows "DriveThru" first), one folder per service. The Windows letter defaults to the first free one counting down from `T`. A service's name defaults to the host's first label; its root defaults to the home folder.
 - Files on the drive belong to the user's real account (2026-12-28), never to an ID that WinFsp derives.
 - The Enterprise edition is the default build (2026-12-28). It installs and runs only on managed computers (`internal/managed`) and uses one user name everywhere, also for bastions (`signInName`, `enforceAccount`). Since 2026-12-29: the account of the computer when it is the organization's (`managed.OrgAccount`: always on Windows, where nobody is ever asked; Macs with Platform SSO; Linux domain accounts), and `--username` is ignored then. Otherwise the user is asked once (`askAccount`), and the answer is `account` in `drive.json`. No build option for this. Build tag `standard` (`ENTERPRISE=false` / `-Enterprise false`) gives the edition without these limits. Test both: `go test -tags standard ./...`. Any organization's managed computer is accepted, and GitHub releases contain only the Enterprise edition.
 - Signs of a managed computer (2026-12-29, `rules` per OS in `internal/managed`), one is enough. Windows: domain, Entra ID or Defender for Endpoint (MDE). macOS: Platform SSO, Jamf, Intune or MDE, and MDM enrollment as before. Linux: domain or MDE. MDE must run and be onboarded to an organization.

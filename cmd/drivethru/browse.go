@@ -174,7 +174,7 @@ func (f *finder) relative(text string) (string, error) {
 	below := func(root string) (string, bool) { return belowRoot(root, p) }
 	roots := []string{f.point}
 	if windows {
-		roots = append(roots, drive.UNC)
+		roots = append(roots, drive.UNC, drive.OldUNC)
 	}
 	for _, r := range roots {
 		if r == "" {
