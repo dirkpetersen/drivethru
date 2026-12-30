@@ -511,6 +511,11 @@ func (a *app) buildMenu(always bool) {
 			login.Uncheck()
 		}
 	})
+	onClick(systray.AddMenuItem("Report a problem…", "Collect details for your IT support"), a.report)
+	if newer != "" {
+		onClick(systray.AddMenuItem("Upgrade to "+newer+"…", "A new version of DriveThru is available"), a.about)
+	}
+	onClick(systray.AddMenuItem("About DriveThru…", "Version, credits and upgrade"), a.about)
 	onClick(systray.AddMenuItem("Quit DriveThru", "Disconnect and quit"), func() {
 		if !a.mayDisconnect() {
 			return
@@ -518,11 +523,6 @@ func (a *app) buildMenu(always bool) {
 		a.disconnect()
 		quit()
 	})
-	onClick(systray.AddMenuItem("Report a problem…", "Collect details for your IT support"), a.report)
-	if newer != "" {
-		onClick(systray.AddMenuItem("Upgrade to "+newer+"…", "A new version of DriveThru is available"), a.about)
-	}
-	onClick(systray.AddMenuItem("About DriveThru…", "Version, credits and upgrade"), a.about)
 	a.applyStatus()
 }
 
@@ -572,55 +572,60 @@ func (a *app) connectNow(auto bool) {
 		a.setProblem(false)
 	}
 	problems, offline := a.connectAll()
+	stopped := false
 	a.mu.Lock()
 	a.problem = len(problems) > 0
-	if !offline {
+	if offline == nil {
 		a.offline = nil
 	} else {
 		if a.offline == nil {
 			a.offline = &retry{}
 		}
-		a.offline.failed(time.Now())
+		a.offline.failed(time.Now(), offline)
+		stopped = a.offline.gaveUp
 	}
 	a.mu.Unlock()
 	a.end()
 	a.setStatus("")
 	a.showServices()
-	if len(problems) == 0 || offline && auto {
+	if len(problems) == 0 || offline != nil && auto && !stopped {
 		return
 	}
 	msg := strings.Join(problems, "\n\n")
-	if offline {
+	if stopped {
+		msg += "\n\nDriveThru does not try again by itself. Choose Connect in the menu later."
+	} else if offline != nil {
 		msg += "\n\nDriveThru keeps trying and connects when the network is back, for example after you start your VPN."
 	}
 	dialog.Info(a.ctx, title, msg)
 }
 
 // connectAll does the work of connect and returns what to tell the user.
-// offline means that there is no drive only because of the network.
-func (a *app) connectAll() (problems []string, offline bool) {
+// offline is set when there is no drive only because of the network: it is one
+// of the errors, sshx.ErrHungUp first.
+func (a *app) connectAll() (problems []string, offline error) {
 	a.mu.Lock()
 	d, on := a.d, a.m != nil
 	a.mu.Unlock()
 	if on || len(d.Services) == 0 {
-		return nil, false
+		return nil, nil
 	}
 	if err := a.ensureWinFsp(); err != nil {
-		return []string{err.Error()}, false
+		return []string{err.Error()}, nil
 	}
 	d, err := a.askAccount(d)
 	if canceled(err) {
-		return nil, false
+		return nil, nil
 	}
 	if err == nil {
 		d, err = a.askMacFUSE(d)
 	}
 	if err != nil {
-		return []string{err.Error()}, false
+		return []string{err.Error()}, nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return []string{err.Error()}, false
+		return []string{err.Error()}, nil
 	}
 	var ready []drive.Service
 	logins := map[string]error{} // by alias: services can share a sign-in
@@ -631,7 +636,7 @@ func (a *app) connectAll() (problems []string, offline bool) {
 			err = a.login(s.Alias)
 			logins[s.Alias] = err
 			if err != nil && !canceled(err) {
-				problems = append(problems, s.Name+": "+err.Error())
+				problems = append(problems, s.Name+": "+signInText(err))
 			}
 		}
 		if err == nil {
@@ -639,16 +644,20 @@ func (a *app) connectAll() (problems []string, offline bool) {
 		}
 	}
 	if len(ready) == 0 || a.ctx.Err() != nil {
-		offline = len(logins) > 0
 		for _, err := range logins {
-			offline = offline && errors.Is(err, sshx.ErrUnreachable)
+			if !errors.Is(err, sshx.ErrUnreachable) {
+				return problems, nil
+			}
+			if offline == nil || errors.Is(err, sshx.ErrHungUp) {
+				offline = err
+			}
 		}
 		return problems, offline
 	}
 	a.setStatus("Connecting the drive…")
 	m, err := drive.Mount(a.ctx, d, a.guard, ready, func(alias string) []string { return []string{exe, "ssh-exec", alias} })
 	if err != nil {
-		return append(problems, err.Error()), false
+		return append(problems, err.Error()), nil
 	}
 	for name, err := range m.Failed {
 		problems = append(problems, name+": "+err.Error())
@@ -683,7 +692,7 @@ func (a *app) connectAll() (problems []string, offline bool) {
 			}
 		}
 	}()
-	return problems, false
+	return problems, nil
 }
 
 func (a *app) reconnect() {

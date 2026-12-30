@@ -757,9 +757,9 @@ func DecodeRelay(instruction, prompt string, echo bool) (q Question, ok bool) {
 // EncodeRelayError encodes an upstream login failure as the instruction of a
 // zero-question keyboard-interactive challenge:
 // "drivethru-relay-error:<code>:<err.Error()>". The code is 2fa, hostkey, key,
-// nokey, password, denied, canceled or net when errors.Is matches ErrTwoFactor,
+// nokey, password, denied, canceled, hungup or net when errors.Is matches ErrTwoFactor,
 // ErrHostKeyMismatch, ErrKeyRejected, ErrNoKey, ErrPasswordRejected,
-// ErrAuthDenied, context.Canceled or ErrUnreachable (checked in that order), else error.
+// ErrAuthDenied, context.Canceled, ErrHungUp or ErrUnreachable (checked in that order), else error.
 func EncodeRelayError(err error) string {
 	code := "error"
 	switch {
@@ -777,6 +777,8 @@ func EncodeRelayError(err error) string {
 		code = "denied"
 	case errors.Is(err, context.Canceled):
 		code = "canceled"
+	case errors.Is(err, ErrHungUp):
+		code = "hungup"
 	case errors.Is(err, ErrUnreachable):
 		code = "net"
 	}
@@ -822,6 +824,8 @@ func DecodeRelayError(instruction string) (error, bool) {
 		sentinel = ErrAuthDenied
 	case "canceled":
 		sentinel = context.Canceled
+	case "hungup":
+		sentinel = ErrHungUp
 	case "net":
 		sentinel = ErrUnreachable
 	case "error":
@@ -1119,8 +1123,11 @@ func helperLogPath() string {
 	return filepath.Join(base, "drivethru", "ssh-helper.log")
 }
 
+// maxHelperLog is the size at which a new helper starts a new log.
+const maxHelperLog = 1 << 20
+
 // openHelperLog opens helperLogPath for appending (0600), or returns nil when
-// that isn't possible.
+// that isn't possible. A log that is too large becomes ssh-helper.log.old.
 func openHelperLog() *os.File {
 	p := helperLogPath()
 	if p == "" {
@@ -1128,6 +1135,9 @@ func openHelperLog() *os.File {
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return nil
+	}
+	if fi, err := os.Stat(p); err == nil && fi.Size() > maxHelperLog {
+		os.Rename(p, p+".old")
 	}
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -1143,16 +1153,21 @@ type ExecOptions struct {
 
 // Exec is the core of `drivethru ssh-exec <alias> [-s <subsystem> | <command>...]`,
 // the external-ssh command rclone runs. It connects to alias through the
-// helper with a Prompter that never asks anything (a background transfer
-// must not prompt): if the helper has no live connection for alias, Exec
-// fails with an error saying the user must log in in drivethru first. With
+// helper with ConnectCached, so it never signs in: if the helper has no live
+// connection for alias, Exec fails with an error saying the user must log in
+// in drivethru first (the tray signs in again by itself). With
 // args ["-s", name] it requests that subsystem; otherwise it runs
 // strings.Join(args, " ") as the remote command (rclone's convention: the
 // command arrives already shell-quoted). stdin, stdout and stderr are bridged
 // until the remote side finishes. It returns the remote exit status (0 for a
 // subsystem that ended cleanly).
 func Exec(ctx context.Context, alias string, args []string, stdin io.Reader, stdout, stderr io.Writer, opts ExecOptions) (int, error) {
-	cl, err := Connect(ctx, alias, noAskPrompter{alias}, opts.Connect)
+	// Never sign in here: programs look at the drive all the time, and a new
+	// connection for each look gets the user's address blocked by the server.
+	cl, err := ConnectCached(ctx, alias, opts.Connect)
+	if errors.Is(err, ErrNotConnected) {
+		return 0, fmt.Errorf("not logged in to %s - open drivethru and log in first", alias)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -1463,14 +1478,6 @@ func execSubsystem(ctx context.Context, cl *ssh.Client, name string, stdin io.Re
 	}
 	return status, nil
 }
-
-// noAskPrompter refuses every question: a background transfer never prompts.
-type noAskPrompter struct{ alias string }
-
-func (p noAskPrompter) Ask(context.Context, Question) (string, error) {
-	return "", fmt.Errorf("not logged in to %s - open drivethru and log in first", p.alias)
-}
-func (noAskPrompter) Notify(string) {}
 
 // loginOptions are the options for the next upstream login.
 func (h *helper) loginOptions() LoginOptions {
