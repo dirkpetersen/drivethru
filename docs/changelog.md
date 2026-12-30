@@ -1,5 +1,11 @@
 # Release notes
 
+## v1.2.3
+
+**Changed**
+
+- The log no longer names folders that you may not open. File Explorer looks into every folder, so on shared storage these lines hid the real problems.
+
 ## v1.2.2
 
 **New**
