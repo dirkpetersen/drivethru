@@ -1,5 +1,11 @@
 # Release notes
 
+## v1.3.0
+
+**New**
+
+- DriveThru downloads a new version by itself, in the background, and then asks whether to install it. Nothing is installed without your yes.
+
 ## v1.2.1
 
 **Fixed**

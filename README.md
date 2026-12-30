@@ -71,7 +71,7 @@ If the second line says `No such xattr`, all is well.
 
 ### Upgrading
 
-DriveThru looks for a new release on GitHub once a day, tells you once about each and offers to install it. You can also choose **About DriveThru…** at the bottom of the menu. For an upgrade, DriveThru downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. The standard edition has no release files, so build it again instead.
+DriveThru looks for a new release on GitHub once a day, downloads it in the background and asks you once whether to install it. You can also choose **About DriveThru…** at the bottom of the menu. For an upgrade, DriveThru downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. The standard edition has no release files, so build it again instead.
 
 ## 🚀 Quick start
 

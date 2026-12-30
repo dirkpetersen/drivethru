@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dirkpetersen/drivethru/internal/dialog"
@@ -16,6 +17,7 @@ import (
 	"github.com/dirkpetersen/drivethru/internal/install"
 	"github.com/dirkpetersen/drivethru/internal/managed"
 	"github.com/dirkpetersen/drivethru/internal/release"
+	rfs "github.com/rclone/rclone/fs"
 )
 
 const repo = "dirkpetersen/drivethru"
@@ -127,17 +129,28 @@ func (a *app) watchReleases() {
 			continue
 		}
 		if !release.Newer(r.Tag, version) {
+			if d, err := upgradeDir(); err == nil {
+				_ = os.RemoveAll(d) // from the last upgrade
+			}
 			continue
 		}
 		a.mu.Lock()
 		a.newer = r
 		a.mu.Unlock()
 		a.showServices()
+		ctx, cancel = context.WithTimeout(a.ctx, 30*time.Minute)
+		_, err = downloadRelease(ctx, r)
+		cancel()
+		if err != nil {
+			rfs.Infof(nil, "new version %s: %v", r.Tag, err)
+			wait = time.Hour
+			continue // the menu has an entry already
+		}
 		if d, err := stateDir(); err != nil || !firstTime(filepath.Join(d, "told-version"), r.Tag) {
 			continue
 		}
-		if dialog.Confirm(a.ctx, title, "DriveThru "+r.Tag+" is available. You have "+version+". Upgrade now?\n\n"+
-			"DriveThru downloads it, disconnects the drive and starts again. Close files that are open on the drive first.\n\n"+
+		if dialog.Confirm(a.ctx, title, "DriveThru "+r.Tag+" is downloaded and ready to install. You have "+version+". Install it now?\n\n"+
+			"DriveThru disconnects the drive and starts again. Close files that are open on the drive first.\n\n"+
 			"If you choose No, you can upgrade later: choose \"Upgrade to "+r.Tag+"…\" in the menu.") {
 			a.upgrade(r)
 		}
@@ -153,15 +166,32 @@ func firstTime(file, tag string) bool {
 	return os.WriteFile(file, []byte(tag+"\n"), 0o600) == nil
 }
 
-// installRelease downloads and installs r and returns the installed program.
-func installRelease(ctx context.Context, r release.Release) (string, error) {
-	dir, err := os.MkdirTemp("", "drivethru-upgrade-")
+// upgradeDir is where a downloaded version waits for the user's yes.
+func upgradeDir() (string, error) {
+	d, err := stateDir()
+	return filepath.Join(d, "upgrade"), err
+}
+
+var downloading sync.Mutex // the daily look and About can come together
+
+// downloadRelease returns the program of r, downloaded now or before.
+func downloadRelease(ctx context.Context, r release.Release) (string, error) {
+	downloading.Lock()
+	defer downloading.Unlock()
+	dir, err := upgradeDir()
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
 	want := releaseFile(runtime.GOOS, runtime.GOARCH)
-	file, err := r.Download(ctx, dir, func(name string) bool { return name == want })
+	return r.Download(ctx, dir, func(name string) bool { return name == want })
+}
+
+// installRelease downloads and installs r and returns the installed program.
+func installRelease(ctx context.Context, r release.Release) (string, error) {
+	file, err := downloadRelease(ctx, r) // checks the file again when it is there
 	if err != nil {
 		return "", err
 	}
@@ -173,8 +203,9 @@ func installRelease(ctx context.Context, r release.Release) (string, error) {
 		return "", err
 	}
 	if res.Exe == "" {
-		return "", fmt.Errorf("%s could not be installed", want)
+		return "", fmt.Errorf("%s could not be installed", filepath.Base(file))
 	}
+	_ = os.RemoveAll(filepath.Dir(file))
 	return res.Exe, nil
 }
 
