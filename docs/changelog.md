@@ -12,6 +12,8 @@
 
 **Changed**
 
+- **Change drive letter…** is now in the menu under **Advanced Config…**
+- On Windows, files that start with `~`, such as the temporary files of Microsoft Office, are [hidden](cache.md#hidden-files).
 - The window of [Restore earlier version…](restore.md#get-a-file-back) on Windows shows all files of a folder, not only those with an earlier version, and says how many snapshots have the folder. It lists only the snapshots in which a file is different.
 - Windows shows the drive as **DriveThru (\\\\rclone)**, not *(\\\\sshfs)*. The drive letter stays the same. Shortcuts and links that begin with `\\sshfs\DriveThru` stop working: use the drive letter, or `\\rclone\DriveThru`.
 

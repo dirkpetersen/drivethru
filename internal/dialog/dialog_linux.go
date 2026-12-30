@@ -92,7 +92,7 @@ func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	if tool() == "kdialog" {
 		var out []string
 		for _, f := range fields {
-			v, err := ask(ctx, title, f.Label, f.Value, false)
+			v, err := ask(ctx, title, f.Label, f.Value, f.Secret)
 			if err != nil {
 				return nil, err
 			}
@@ -103,6 +103,10 @@ func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	const sep = "\x1f"
 	args := []string{"--forms", "--title", title, "--separator", sep, "--text", "Leave a field empty to keep the value in [ ]. Enter - to clear it."}
 	for _, f := range fields {
+		if f.Secret {
+			args = append(args, "--add-password", f.Label)
+			continue
+		}
 		args = append(args, "--add-entry", f.Label+" ["+f.Value+"]")
 	}
 	s, err := run(ctx, args...)

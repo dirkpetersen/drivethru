@@ -16,6 +16,7 @@ import (
 
 	"github.com/dirkpetersen/drivethru/internal/account"
 	"github.com/dirkpetersen/drivethru/internal/autostart"
+	"github.com/dirkpetersen/drivethru/internal/awsconf"
 	"github.com/dirkpetersen/drivethru/internal/drive"
 	"github.com/dirkpetersen/drivethru/internal/icon"
 	"github.com/dirkpetersen/drivethru/internal/install"
@@ -32,6 +33,8 @@ type setup struct {
 	letter     string
 	macMount   string // drive.MacNFS, drive.MacFUSE or "" when not given
 	cache      drive.CacheLimits
+	s3Endpoint *string // nil when not given
+	s3Allow    *[]string
 }
 
 // parseSetup reads the options. Without --unattended they are the values the
@@ -55,6 +58,20 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	fs.StringVar(&o.cache.MaxAge, "vfs-cache-max-age", "", "`time` after which files not used are removed from the cache, for example 12h or 7d (default: 24h)")
 	fs.StringVar(&o.cache.MinFree, "vfs-cache-min-free-space", "", "free disk space the cache leaves, a `size` such as 5G (default: 2G)")
 	noMacFUSE := fs.Bool("no-mac-fuse", false, "on a Mac, do not use macFUSE when it is installed")
+	if drive.HasS3 {
+		fs.Func("s3-endpoint", "`address` of your organization's S3 service, offered when a user sets up S3 keys", func(v string) (err error) {
+			if v != "" { // empty takes it away
+				v, err = awsconf.CleanEndpoint(v)
+			}
+			o.s3Endpoint = &v
+			return err
+		})
+		fs.Func("s3-allow", "the only S3 `servers` to use, for example s3.example.edu,aws (default: any)", func(v string) error {
+			l, err := drive.CleanS3Allow(v)
+			o.s3Allow = &l
+			return err
+		})
+	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
@@ -126,6 +143,12 @@ func (o setup) options(d *drive.Drive) {
 		d.MacMount = o.macMount
 	}
 	d.Cache.Update(o.cache)
+	if o.s3Endpoint != nil {
+		d.S3Endpoint = *o.s3Endpoint
+	}
+	if o.s3Allow != nil {
+		d.S3Allow = *o.s3Allow
+	}
 }
 
 // apply puts all options into d.
@@ -152,7 +175,7 @@ func (o setup) apply(d *drive.Drive, p sshconfig.Paths) error {
 	for _, s := range d.Services { // the same name again: replace it
 		if strings.EqualFold(s.Name, o.service.Name) {
 			old = s.Name
-			if s.Host == o.service.Host {
+			if !s.S3() && s.Host == o.service.Host {
 				o.service.Alias = s.Alias
 			}
 		}

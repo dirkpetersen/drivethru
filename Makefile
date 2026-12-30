@@ -10,13 +10,16 @@ STANDARD := $(filter false,$(ENTERPRISE))
 # edited there. HOME_NO_UPLOAD=false builds without this limit.
 HOME_NO_UPLOAD ?= true
 HOME_UPLOAD := $(filter false,$(HOME_NO_UPLOAD))
+# DISABLE_S3=true builds without S3 (Advanced Config, Add S3 Service).
+DISABLE_S3 ?= false
+NO_S3 := $(filter true,$(DISABLE_S3))
 # The Mac build can use macFUSE where it is installed. Building needs its
 # headers (brew install --cask macfuse); MACFUSE=false builds without it.
 MACFUSE ?= true
 MACTAG := $(if $(filter false,$(MACFUSE)),,cmount)
 LIVETAG := $(if $(filter Darwin,$(shell uname -s)),$(MACTAG))
-TAGS := $(strip $(if $(STANDARD),standard) $(if $(HOME_UPLOAD),home_upload))
-NAME := drivethru$(if $(STANDARD),-standard)$(if $(HOME_UPLOAD),-home-upload)
+TAGS := $(strip $(if $(STANDARD),standard) $(if $(HOME_UPLOAD),home_upload) $(if $(NO_S3),no_s3))
+NAME := drivethru$(if $(STANDARD),-standard)$(if $(HOME_UPLOAD),-home-upload)$(if $(NO_S3),-no-s3)
 # Windows version resources need dotted numbers: v0.0.1 -> 0.0.1, else 0.0.0.
 WINVER := $(or $(shell echo $(VERSION) | sed -n 's/^v\([0-9][0-9.]*\)$$/\1/p'),0.0.0)
 
@@ -25,13 +28,13 @@ WINVER := $(or $(shell echo $(VERSION) | sed -n 's/^v\([0-9][0-9.]*\)$$/\1/p'),0
 check:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
 	go vet ./...
-	go vet -tags "standard home_upload" ./...
+	go vet -tags "standard home_upload no_s3" ./...
 	GOOS=windows go vet -tags cmount ./...
-	GOOS=windows go vet -tags "cmount standard home_upload" ./...
+	GOOS=windows go vet -tags "cmount standard home_upload no_s3" ./...
 	CGO_ENABLED=0 GOOS=darwin go vet ./internal/...
-	CGO_ENABLED=0 GOOS=darwin go vet -tags "standard home_upload" ./internal/...
+	CGO_ENABLED=0 GOOS=darwin go vet -tags "standard home_upload no_s3" ./internal/...
 	go test ./...
-	go test -tags standard ./cmd/... ./internal/managed
+	go test -tags "standard no_s3" ./cmd/... ./internal/managed
 
 test:
 	go test ./...

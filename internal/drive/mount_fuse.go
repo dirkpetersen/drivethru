@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -32,8 +34,28 @@ func (f *fuseFS) Init()    { f.FS.Init(); close(f.ready) }
 func (f *fuseFS) Destroy() { f.FS.Destroy(); f.once.Do(func() { close(f.gone) }) }
 
 func (f *fuseFS) Getattr(name string, stat *fuse.Stat_t, fh uint64) int {
+	if b := f.iconFile(name); b != nil {
+		iniStat(stat, len(b))
+		return 0
+	}
 	f.snaps.findSnapshot(f.VFS, name)
-	return f.FS.Getattr(name, stat, fh)
+	errc := f.FS.Getattr(name, stat, fh)
+	if errc == 0 {
+		f.iconStat(name, stat)
+		hideTilde(name, "~$", stat)
+	}
+	return errc
+}
+
+// hideTilde hides files that start with prefix: "~" in listings, for the files
+// that programs make next to an open one. Windows refuses CREATE_ALWAYS for a
+// hidden file, so a program could not write such a file again: when it asks
+// for the file itself, only "~$" is hidden, which Office hides on every disk.
+// Dot files are hidden by WinFsp (security_windows.go).
+func hideTilde(name, prefix string, stat *fuse.Stat_t) {
+	if runtime.GOOS == "windows" && stat != nil && stat.Mode&fuse.S_IFMT == fuse.S_IFREG && strings.HasPrefix(name[strings.LastIndex(name, "/")+1:], prefix) {
+		stat.Flags |= fuse.UF_HIDDEN
+	}
 }
 
 func (f *fuseFS) Opendir(name string) (int, uint64) {
@@ -43,6 +65,10 @@ func (f *fuseFS) Opendir(name string) (int, uint64) {
 
 func (f *fuseFS) Readdir(dir string, fill func(name string, stat *fuse.Stat_t, ofst int64) bool, ofst int64, fh uint64) int {
 	return f.FS.Readdir(dir, func(name string, stat *fuse.Stat_t, ofst int64) bool {
+		if dir == "/" {
+			f.iconStat(name, stat)
+		}
+		hideTilde(name, "~", stat)
 		return f.snaps.hidden(dir, name) || fill(name, stat, ofst)
 	}, ofst, fh)
 }
@@ -71,6 +97,14 @@ func (f *fuseFS) CreateEx(name string, mode uint32, fi *fuse.FileInfo_t) int {
 }
 
 func (f *fuseFS) OpenEx(name string, fi *fuse.FileInfo_t) int {
+	if f.iconFile(name) != nil {
+		if fi.Flags&(fuse.O_ACCMODE|fuse.O_TRUNC) != fuse.O_RDONLY {
+			fi.Fh = ^uint64(0)
+			return -fuse.EACCES
+		}
+		fi.Fh = iniHandle
+		return 0
+	}
 	if fi.Flags&(fuse.O_ACCMODE|fuse.O_TRUNC) != fuse.O_RDONLY && f.snaps.readOnly(f.VFS, name) {
 		fi.Fh = ^uint64(0)
 		return -fuse.EACCES
@@ -105,6 +139,13 @@ func (f *fuseFS) access(fh uint64) *access {
 }
 
 func (f *fuseFS) Read(name string, b []byte, off int64, fh uint64) (n int) {
+	if fh == iniHandle {
+		text := f.iconFile(name)
+		if off >= int64(len(text)) {
+			return 0
+		}
+		return copy(b, text[off:])
+	}
 	f.access(fh).read(func() bool {
 		// An empty file has nothing to open, and rclone returns 0 for its end.
 		node, err := f.VFS.Stat(cleanName(name))
@@ -143,6 +184,9 @@ func (f *fuseFS) Open(name string, flags int) (int, uint64) {
 }
 
 func (f *fuseFS) Release(name string, fh uint64) int {
+	if fh == iniHandle {
+		return 0
+	}
 	f.using.Delete(fh)
 	errc := f.FS.Release(name, fh)
 	f.open.remove(fh) // after it is in the upload queue

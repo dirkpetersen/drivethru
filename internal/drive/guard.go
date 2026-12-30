@@ -176,7 +176,8 @@ type guardedFs struct {
 	names    names
 	snaps    snapshots
 	why      reasons
-	servers  map[string]string // the ssh alias of each service
+	servers  map[string]string // the ssh alias of each service, or "s3 " and its name
+	buckets  map[string]bool   // see wrapMixed
 }
 
 var errApart = errors.New("the new name is on another server")
@@ -189,20 +190,43 @@ func (f *guardedFs) apart(from, to string) bool {
 	if f == nil {
 		return false
 	}
-	a, _, _ := strings.Cut(cleanName(from), "/")
-	b, _, _ := strings.Cut(cleanName(to), "/")
+	a, b := serviceIn(f.servers, from), serviceIn(f.servers, to)
 	return a != b && f.servers[a] != f.servers[b]
 }
 
-func (g *Guard) wrap(f rfs.Fs) *guardedFs {
-	w := &guardedFs{Fs: f, g: g, closed: make(chan struct{})}
+// serviceIn returns the key of m that is the service of name, a path on the
+// drive. Windows also asks for names in another case.
+func serviceIn[T any](m map[string]T, name string) string {
+	first, _, _ := strings.Cut(cleanName(name), "/")
+	if _, ok := m[first]; !ok {
+		for k := range m {
+			if strings.EqualFold(k, first) {
+				return k
+			}
+		}
+	}
+	return first
+}
+
+func (g *Guard) wrap(f rfs.Fs) *guardedFs { return g.wrapMixed(f, nil) }
+
+// wrapMixed is wrap for services of which some are S3 buckets. buckets has
+// all services, with true for a bucket; nil when there is none.
+func (g *Guard) wrapMixed(f rfs.Fs, buckets map[string]bool) *guardedFs {
+	w := &guardedFs{Fs: f, g: g, closed: make(chan struct{}), buckets: buckets}
 	ft := *f.Features()
+	if len(buckets) > 0 {
+		mixFeatures(f, &ft, onlyBuckets(buckets))
+	}
 	// Other ways to write, which the VFS does without.
 	ft.Copy, ft.Purge, ft.PutStream, ft.PutUnchecked, ft.OpenWriterAt, ft.OpenChunkWriter, ft.MergeDirs = nil, nil, nil, nil, nil, nil, nil
 	ft.ListR, ft.ListP = nil, nil // would return objects without a guard
 	ft.UnWrap = func() rfs.Fs { return f }
 	if move := ft.Move; move != nil {
 		ft.Move = func(ctx context.Context, src rfs.Object, remote string) (rfs.Object, error) {
+			if src.Remote() == remote { // the end of an upload to a bucket
+				return src, nil
+			}
 			if err := w.check(src.Remote()); err != nil {
 				return nil, err
 			}
@@ -373,6 +397,9 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 	if err != nil {
 		return nil, err
 	}
+	if f.inS3(src.Remote()) {
+		return f.putS3(ctx, counter{in, &f.sent}, src, options...)
+	}
 	o, err := f.Fs.Put(ctx, counter{in, &f.sent}, src, options...)
 	f.why.note(src.Remote(), err)
 	return f.object(o), err
@@ -430,7 +457,12 @@ func unguarded(o rfs.Object) rfs.Object {
 	return o
 }
 
-func (o *guardedObject) Fs() rfs.Info { return o.f }
+func (o *guardedObject) Fs() rfs.Info {
+	if o.f.inS3(o.Remote()) {
+		return s3Info{o.f}
+	}
+	return o.f
+}
 
 func (o *guardedObject) UnWrap() rfs.Object { return o.Object }
 

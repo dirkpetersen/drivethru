@@ -157,6 +157,9 @@ func TestMoveBetweenServers(t *testing.T) {
 		holds(t, "of server one", a, n)
 		holds(t, "of server two", b, n)
 	}
+	if f.apart("ONE/a", "one/b") || !f.apart("ONE/a", "Two/a") || f.apart("one/a", "one") {
+		t.Error("the case of a service name matters")
+	}
 	// On the same server it works.
 	if o, err = f.NewObject(ctx, "one/notes.txt"); err != nil {
 		t.Fatal(err)

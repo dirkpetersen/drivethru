@@ -91,3 +91,37 @@ By default DriveThru stores [no new files in the home directory](cache.md#your-h
     ```
 
 The files then have `-home-upload` in their names. They do not upgrade themselves, because the releases have the limit.
+
+## S3 storage
+
+DriveThru can also show S3 buckets, from Amazon or from a local S3 service such as Ceph, as folders on the drive. This is an advanced feature that only a few users need, so it is not in the rest of this documentation. Users find it in the menu under **Advanced Config… > Add S3 Service…**
+
+- **Keys:** DriveThru uses the profiles with access keys in `~/.aws`, the files of the AWS command line. It can add a profile there, and keeps a copy of the old files. It stores no keys anywhere else. Profiles with single sign-on do not work.
+- **Limits:** S3 has no earlier versions in DriveThru. Renaming a file copies it on the server, so renaming a large folder takes long. Files show the time of their upload.
+- **Ransomware warning:** it covers buckets too.
+
+Two options, also with [`--unattended`](unattended.md), prepare S3 for your users. They are kept until you set them again:
+
+| Option | What it does |
+|---|---|
+| `--s3-endpoint https://s3.example.edu` | The address that DriveThru suggests when a user sets up keys for a local S3 service. An empty value removes it. |
+| `--s3-allow s3.example.edu,aws` | The only S3 servers that users can add or connect; `aws` is Amazon. `any` removes the limit, which is the default. |
+
+!!! note
+    `--s3-allow` prevents mistakes. It is not a security boundary: the setting is in a file of the user.
+
+To build DriveThru without S3, which also makes the program about a third smaller:
+
+=== "Linux and macOS"
+
+    ```sh
+    make linux DISABLE_S3=true
+    ```
+
+=== "Windows"
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File make.ps1 windows -DisableS3 true
+    ```
+
+The files then have `-no-s3` in their names. They do not upgrade themselves, because the releases have S3.

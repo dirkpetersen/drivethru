@@ -48,7 +48,7 @@ IT departments can [build DriveThru without this limit](editions.md#home-directo
 
 ## Hidden files
 
-On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux they are always hidden this way. Nothing changes on the server.
+On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. So are files that start with `~`, such as the `~$report.docx` that Word makes while a document is open. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux only names that start with a dot are hidden, as always. Nothing changes on the server.
 
 Windows does not let some programs save over a hidden file, on any disk. If a program says *Access is denied* for such a file, save it with another editor.
 

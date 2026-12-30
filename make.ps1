@@ -10,13 +10,16 @@ param(
     [ValidateSet('true', 'false')][string]$Enterprise = 'true',
     # New files are not stored in the user's home directory on a server, only
     # edited there; false builds without this limit.
-    [ValidateSet('true', 'false')][string]$HomeNoUpload = 'true'
+    [ValidateSet('true', 'false')][string]$HomeNoUpload = 'true',
+    # true builds without S3 (Advanced Config, Add S3 Service).
+    [ValidateSet('true', 'false')][string]$DisableS3 = 'false'
 )
 $ErrorActionPreference = 'Stop'
 $pkg = './cmd/drivethru'
 $name = 'drivethru'; $tags = @()
 if ($Enterprise -eq 'false') { $name = 'drivethru-standard'; $tags = @('standard') }
 if ($HomeNoUpload -eq 'false') { $name += '-home-upload'; $tags += 'home_upload' }
+if ($DisableS3 -eq 'true') { $name += '-no-s3'; $tags += 'no_s3' }
 
 # Runs go with the given target OS and stops the script when it fails.
 # Options are given as -name=value: Windows PowerShell drops empty arguments.
@@ -44,13 +47,13 @@ try {
             $bad = gofmt -l .
             if ($LASTEXITCODE -ne 0) { throw 'gofmt failed' }
             if ($bad) { $bad; throw 'gofmt: the files above need formatting (gofmt -w)' }
-            foreach ($t in '', ',standard,home_upload') {
+            foreach ($t in '', ',standard,home_upload,no_s3') {
                 Invoke-Go '' '' @('vet', "-tags=cmount$t", './...')
                 Invoke-Go 'linux' '' @('vet', "-tags=$($t.Trim(','))", './...')
                 Invoke-Go 'darwin' '' @('vet', "-tags=$($t.Trim(','))", './internal/...')
             }
             Invoke-Go '' '' @('test', '-tags=cmount', './...')
-            Invoke-Go '' '' @('test', '-tags=cmount,standard', './cmd/...', './internal/managed')
+            Invoke-Go '' '' @('test', '-tags=cmount,standard,no_s3', './cmd/...', './internal/managed')
         }
         'test' { Invoke-Go '' '' @('test', '-tags=cmount', './...') }
         'windows' {

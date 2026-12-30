@@ -98,7 +98,7 @@ func (a *app) upgrade(r release.Release) {
 
 // noUpgrade says why this copy cannot be upgraded from a release, or "".
 func noUpgrade() string {
-	if !managed.Enterprise || !drive.HomeNoUpload { // the releases have the default options
+	if !managed.Enterprise || !drive.HomeNoUpload || !drive.HasS3 { // the releases have the default options
 		return "Your build has other options than the releases: build it from the source code to upgrade."
 	}
 	if exe, err := os.Executable(); err != nil || install.System(exe) {
