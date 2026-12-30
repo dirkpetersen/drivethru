@@ -518,6 +518,8 @@ func (a *app) buildMenu(always bool) {
 			onClick(it.AddSubMenuItem("Open", ""), func() { a.openDrive(s.Name) })
 			if !s.S3() {
 				onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the snapshots of the server"), func() { a.restoreFile(s, "") })
+			} else {
+				onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the versions that the bucket keeps"), func() { a.restoreFile(s, "") })
 			}
 		} else if connected {
 			onClick(it.AddSubMenuItem("Connect again", ""), func() { a.connectService(s) })

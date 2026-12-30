@@ -51,6 +51,9 @@ const treeWorkers = 8
 
 // Tree reads which files s has.
 func (h *History) Tree(ctx context.Context, s Snapshot) (*Tree, error) {
+	if h.bucket != nil { // it has no snapshots: see bucketHistory
+		return nil, errors.New("whole folders cannot be restored from a bucket")
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (

@@ -113,3 +113,45 @@ func TestCleanEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// TestSignInProfiles: which profiles without access keys are offered, and
+// which profile "aws sso login" needs.
+func TestSignInProfiles(t *testing.T) {
+	const sso = "sso_account_id = 123456789012\nsso_role_name = Lab\n"
+	use(t, "[keys]\n"+twoKeys+"[role-in-cred]\nrole_arn = arn:aws:iam::1:role/x\nsource_profile = keys\n",
+		"[profile work]\nsso_session = corp\n"+sso+"region = us-west-2\n"+
+			"[sso-session corp]\nsso_start_url = https://example.awsapps.com/start\nsso_region = us-east-1\n"+
+			"[profile legacy]\nsso_start_url = https://example.awsapps.com/start\nsso_region = us-east-1\n"+sso+
+			"[profile admin]\nrole_arn = arn:aws:iam::2:role/admin\nsource_profile = work\nregion = eu-west-1\n"+
+			"[profile chain]\nrole_arn = arn:aws:iam::3:role/y\nsource_profile = admin\n"+
+			// Not offered:
+			"[profile no-session]\nsso_session = gone\n"+sso+
+			"[profile half-session]\nsso_session = half\n"+sso+"[sso-session half]\nsso_region = us-east-1\n"+
+			"[profile no-role]\nsso_session = corp\nsso_account_id = 1\n"+
+			"[profile mfa]\nrole_arn = arn:aws:iam::4:role/z\nsource_profile = keys\nmfa_serial = arn:aws:iam::4:mfa/me\n"+
+			"[profile program]\ncredential_process = /usr/bin/something\n"+
+			"[profile program-role]\nrole_arn = arn:aws:iam::5:role/z\nsource_profile = program\n"+
+			"[profile ec2]\nrole_arn = arn:aws:iam::6:role/z\ncredential_source = Ec2InstanceMetadata\n"+
+			"[profile web]\nrole_arn = arn:aws:iam::7:role/z\nweb_identity_token_file = /tmp/token\n"+
+			"[profile self]\nrole_arn = arn:aws:iam::8:role/z\nsource_profile = self\n"+
+			"[profile loop-a]\nrole_arn = arn:aws:iam::9:role/z\nsource_profile = loop-b\n"+
+			"[profile loop-b]\nrole_arn = arn:aws:iam::9:role/z\nsource_profile = loop-a\n"+
+			"[profile no-arn]\nsource_profile = keys\n"+
+			"[profile nowhere]\nrole_arn = arn:aws:iam::9:role/z\nsource_profile = missing\n"+
+			"[profile empty]\nregion = us-east-1\n")
+	got, err := Profiles()
+	want := []Profile{
+		{Name: "keys"},
+		{Name: "role-in-cred"},
+		{Name: "work", Region: "us-west-2", Login: "work"},
+		{Name: "legacy", Login: "legacy"},
+		{Name: "admin", Region: "eu-west-1", Login: "work"},
+		{Name: "chain", Login: "work"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if _, err := Find("program"); err == nil || !strings.Contains(err.Error(), "no profile program that DriveThru can use") {
+		t.Error(err)
+	}
+}

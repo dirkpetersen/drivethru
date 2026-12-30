@@ -15,15 +15,19 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
+	rfs "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/vfs"
 )
 
 // History finds earlier versions of files in the snapshots that the storage
-// system of a service keeps. It only reads.
+// system of a service keeps, or in the versions that a bucket keeps. It only
+// reads.
 type History struct {
 	client *sftp.Client
 	stop   func()
 	base   string // real path of the service's folder
+
+	bucket *bucketHistory // in place of client for a bucket
 }
 
 // snapshotDirs are the folders where storage systems show snapshots. Ceph
@@ -32,11 +36,12 @@ var snapshotDirs = []string{".snapshot", ".snap", ".zfs/snapshot", ".snapshots"}
 
 // Version is one earlier version of a file.
 type Version struct {
-	Snapshot string // name of the snapshot
+	Snapshot string // name of the snapshot; "" for a version that a bucket keeps
 	Size     int64
 	Time     time.Time // when the file was last changed
 
-	path string
+	path   string
+	object rfs.Object // in a bucket
 }
 
 // HistoryEntry is a file or a folder.
@@ -76,6 +81,10 @@ func (h *History) Close() { h.stop() }
 // that have an earlier version, also those that were deleted, and then the
 // other files. snapshots are those that have this folder, the newest first.
 func (h *History) Folder(dir string) (list []HistoryEntry, snapshots []Snapshot, err error) {
+	if h.bucket != nil {
+		list, err = h.bucket.folder(dir)
+		return list, nil, err
+	}
 	p := path.Join(h.base, dir)
 	asked := p
 	if _, err := h.client.Stat(p); err == nil {
@@ -145,6 +154,12 @@ func (h *History) Folder(dir string) (list []HistoryEntry, snapshots []Snapshot,
 		slices.SortFunc(e.Versions, func(a, b Version) int { return b.Time.Compare(a.Time) })
 		list = append(list, *e)
 	}
+	sortEntries(list)
+	return list, snapshots, nil
+}
+
+// sortEntries puts folders first, then the files that have an earlier version.
+func sortEntries(list []HistoryEntry) {
 	slices.SortFunc(list, func(a, b HistoryEntry) int {
 		if a.Dir != b.Dir {
 			if a.Dir {
@@ -160,7 +175,6 @@ func (h *History) Folder(dir string) (list []HistoryEntry, snapshots []Snapshot,
 		}
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name))
 	})
-	return list, snapshots, nil
 }
 
 // renamed is the target of a link under the name of the link.
@@ -256,7 +270,14 @@ func (w whileOK) Read(p []byte) (int, error) {
 
 // Fetch copies v to the new local file name.
 func (h *History) Fetch(ctx context.Context, v Version, name string) error {
-	in, err := h.client.Open(v.path)
+	var in io.ReadCloser
+	var err error
+	if v.object != nil {
+		in, err = v.object.Open(ctx)
+		err = s3Error(err)
+	} else {
+		in, err = h.client.Open(v.path)
+	}
 	if err != nil {
 		return err
 	}

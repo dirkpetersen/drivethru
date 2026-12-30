@@ -1,4 +1,4 @@
-// Package awsconf reads and writes profiles with access keys in the files of
+// Package awsconf reads profiles, and writes those with access keys, in the files of
 // the AWS command line, ~/.aws/credentials and ~/.aws/config. It writes them
 // as Bucketeer does (github.com/dirkpetersen/bucketeer), and never returns a
 // secret key.
@@ -33,6 +33,7 @@ type Profile struct {
 	Region   string
 	Endpoint string // "" means Amazon
 	Style    string // addressing_style: path, virtual, auto or ""
+	Login    string // the profile for "aws sso login"; "" when access keys are in the files
 }
 
 // Where names the service of p for the user.
@@ -128,31 +129,75 @@ func configHeader(name string) string {
 	return "profile " + name
 }
 
-// Profiles returns the profiles that have access keys, in the order of the
-// files. Others, for example with single sign-on, are left out.
+// known has the sections of both files.
+type known struct{ cred, conf []section }
+
+func (k known) config(header string) map[string]string {
+	for _, s := range k.conf {
+		if s.header == header {
+			return s.values
+		}
+	}
+	return nil
+}
+
+// get returns the value of key for the profile name. Like the AWS programs
+// it looks in the credentials file first.
+func (k known) get(name, key string) string {
+	for _, s := range k.cred {
+		if s.header == name && s.values[key] != "" {
+			return s.values[key]
+		}
+	}
+	return k.config(configHeader(name))[key]
+}
+
+// signIn says how the profile name gets its keys, in the order of the AWS
+// programs. ok is false for a profile that DriveThru cannot use. login is ""
+// when access keys are in the files, or else the profile to sign in with.
+//
+// Left out on purpose: credential_process, which would start a program, and
+// roles that ask for a code (mfa_serial), which nothing here could ask for.
+func (k known) signIn(name string, depth int) (login string, ok bool) {
+	has := func(key string) bool { return k.get(name, key) != "" }
+	if has("role_arn") && has("mfa_serial") {
+		return "", false
+	}
+	if from := k.get(name, "source_profile"); from != "" {
+		if !has("role_arn") || has("credential_source") || has("web_identity_token_file") || has("credential_process") || from == name || depth > 4 {
+			return "", false
+		}
+		return k.signIn(from, depth+1)
+	}
+	switch {
+	case has("aws_access_key_id") && has("aws_secret_access_key"):
+		return "", true
+	case has("credential_source"), has("web_identity_token_file"):
+		return "", false
+	case !has("sso_account_id") || !has("sso_role_name"):
+		return "", false
+	}
+	if s := k.get(name, "sso_session"); s != "" {
+		v := k.config("sso-session " + s)
+		return name, v["sso_start_url"] != "" && v["sso_region"] != ""
+	}
+	return name, has("sso_start_url") && has("sso_region")
+}
+
+// Profiles returns the profiles that DriveThru can use, in the order of the
+// files: those with access keys, those that sign in with AWS IAM Identity
+// Center (single sign-on), and roles that such a profile may take.
 func Profiles() ([]Profile, error) {
 	credentials, config, err := files()
 	if err != nil {
 		return nil, err
 	}
-	cred, err := read(credentials)
-	if err != nil {
+	var k known
+	if k.cred, err = read(credentials); err != nil {
 		return nil, err
 	}
-	conf, err := read(config)
-	if err != nil {
+	if k.conf, err = read(config); err != nil {
 		return nil, err
-	}
-	hasKeys := func(s section) bool {
-		return s.values["aws_access_key_id"] != "" && s.values["aws_secret_access_key"] != ""
-	}
-	find := func(h string) map[string]string {
-		for _, s := range conf {
-			if s.header == h {
-				return s.values
-			}
-		}
-		return nil
 	}
 	var out []Profile
 	seen := map[string]bool{}
@@ -161,30 +206,31 @@ func Profiles() ([]Profile, error) {
 			return
 		}
 		seen[name] = true
-		c := find(configHeader(name))
-		get := func(k string) string {
-			if v := c[k]; v != "" {
+		login, ok := k.signIn(name, 0)
+		if !ok {
+			return
+		}
+		c := k.config(configHeader(name))
+		get := func(key string) string {
+			if v := c[key]; v != "" {
 				return v
 			}
-			return own[k]
+			return own[key]
 		}
-		p := Profile{Name: name, Region: get("region"), Style: strings.ToLower(get("s3.addressing_style"))}
+		p := Profile{Name: name, Login: login, Region: get("region"), Style: strings.ToLower(get("s3.addressing_style"))}
 		if s := get("services"); s != "" {
-			p.Endpoint = find("services " + s)["s3.endpoint_url"]
+			p.Endpoint = k.config("services " + s)["s3.endpoint_url"]
 		}
 		if p.Endpoint == "" {
 			p.Endpoint = get("endpoint_url")
 		}
 		out = append(out, p)
 	}
-	for _, s := range cred {
-		if hasKeys(s) {
-			add(s.header, s.values)
-		}
+	for _, s := range k.cred {
+		add(s.header, s.values)
 	}
-	for _, s := range conf {
-		name, ok := strings.CutPrefix(s.header, "profile ")
-		if (ok || s.header == "default") && hasKeys(s) {
+	for _, s := range k.conf {
+		if name, ok := strings.CutPrefix(s.header, "profile "); ok || s.header == "default" {
 			add(name, s.values)
 		}
 	}
@@ -202,7 +248,7 @@ func Find(name string) (Profile, error) {
 			return p, nil
 		}
 	}
-	return Profile{}, fmt.Errorf("there is no profile %s with access keys in the folder .aws of your home folder any more", name)
+	return Profile{}, fmt.Errorf("there is no profile %s that DriveThru can use in the folder .aws of your home folder any more", name)
 }
 
 var (

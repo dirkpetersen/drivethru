@@ -85,8 +85,9 @@ func uploadNow(v *vfs.VFS, f *guardedFs) error {
 // reasons has the errors of failed uploads by file name. rclone only logs
 // them.
 type reasons struct {
-	mu sync.Mutex
-	m  map[string]string
+	mu   sync.Mutex
+	m    map[string]string
+	tell func(name string, err error) string // says more than the error, or ""
 }
 
 func (r *reasons) note(name string, err error) {
@@ -100,7 +101,11 @@ func (r *reasons) note(name string, err error) {
 	if r.m == nil || len(r.m) > 1000 {
 		r.m = map[string]string{}
 	}
-	r.m[name] = err.Error()
+	if r.m[name] = err.Error(); r.tell != nil {
+		if t := r.tell(name, err); t != "" {
+			r.m[name] = t
+		}
+	}
 }
 
 func (r *reasons) of(name string) string {

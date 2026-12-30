@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/dirkpetersen/drivethru/internal/awsconf"
 	"github.com/dirkpetersen/drivethru/internal/dialog"
 	"github.com/dirkpetersen/drivethru/internal/drive"
 )
@@ -18,7 +19,8 @@ import (
 const timeText = "2006-01-02 15:04"
 
 // restoreFile lets the user pick a file of the service s, one of its earlier
-// versions in the server's snapshots, and where to put it.
+// versions in the server's snapshots or in the versions that a bucket keeps,
+// and where to put it.
 //
 // at is a path to begin with, or "".
 func (a *app) restoreFile(s drive.Service, at string) {
@@ -37,12 +39,8 @@ func (a *app) restoreFile(s drive.Service, at string) {
 }
 
 func (a *app) restoreFrom(s drive.Service, win *dialog.Window, at string) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
 	a.setStatus("Looking for earlier versions…")
-	h, err := drive.OpenHistory([]string{exe, "ssh-exec", s.Alias}, s.Root)
+	h, from, err := a.openHistory(s)
 	if err != nil {
 		return err
 	}
@@ -53,7 +51,7 @@ func (a *app) restoreFrom(s drive.Service, win *dialog.Window, at string) error 
 		point = a.m.Point
 	}
 	a.mu.Unlock()
-	find := &finder{h: h, service: s, point: point}
+	find := &finder{h: from, service: s, point: point}
 	if dialog.HasBrowse {
 		a.setStatus("")
 		w := &restoreWindow{finder: find}
@@ -120,16 +118,27 @@ func (a *app) restoreFrom(s drive.Service, win *dialog.Window, at string) error 
 			return err
 		}
 		if dir == "" && len(d.snapshots) == 0 && len(list) == 0 {
+			if s.S3() {
+				return errors.New("no file or folder in " + s.Name + " has an earlier version")
+			}
 			return errors.New("the server shows no snapshots for this folder. Ask your IT support whether there is a backup")
 		}
 		items := []string{"[Go to a path…]"}
+		whole := 0 // a bucket has no snapshots to restore a whole folder from
 		if dir != "" {
-			items = append(items, "[Up one folder]", "[Restore this whole folder…]")
+			items = append(items, "[Up one folder]")
+			if !s.S3() {
+				items, whole = append(items, "[Restore this whole folder…]"), 1
+			}
 		}
 		for _, e := range list {
 			items = append(items, entryText(e))
 		}
-		n, err := dialog.Choose(a.ctx, title+": restore an earlier version", restoreText(path.Join(s.Name, dir), len(d.snapshots)), items)
+		text := restoreText(path.Join(s.Name, dir), len(d.snapshots))
+		if s.S3() {
+			text = "Folder " + printable(path.Join(s.Name, dir)) + "\n\nChoose a file to see its earlier versions, or a folder to open it. Files without an earlier version are not listed:"
+		}
+		n, err := dialog.Choose(a.ctx, title+": restore an earlier version", text, items)
 		if err != nil {
 			return err
 		}
@@ -154,7 +163,7 @@ func (a *app) restoreFrom(s drive.Service, win *dialog.Window, at string) error 
 				}
 				continue
 			}
-			if n == 1 {
+			if whole == 1 && n == 1 {
 				if len(d.snapshots) == 0 {
 					dialog.Info(a.ctx, title, "The server shows no snapshots for this folder.")
 				} else if done, err := a.restoreFolder(h, s, dir, d.snapshots); done || err != nil {
@@ -162,7 +171,7 @@ func (a *app) restoreFrom(s drive.Service, win *dialog.Window, at string) error 
 				}
 				continue
 			}
-			n -= 2
+			n -= 1 + whole
 		}
 		if e := list[n]; e.Dir {
 			dir = path.Join(dir, e.Name)
@@ -196,7 +205,7 @@ func (a *app) askPath(f *finder) (restoreItem, error) {
 			if err != nil {
 				return restoreItem{}, err
 			}
-			dialog.Info(a.ctx, title, unchanged(*file, len(d.snapshots)))
+			dialog.Info(a.ctx, title, d.unchanged(*file))
 			return restoreItem{dir: dir}, nil
 		case file != nil:
 			return restoreItem{dir, *file}, nil
@@ -243,7 +252,56 @@ func entryText(e drive.HistoryEntry) string {
 }
 
 func versionLine(v drive.Version) string {
-	return fmt.Sprintf("Changed %s, %s   (snapshot %s)", v.Time.Local().Format(timeText), sizeText(v.Size), printable(v.Snapshot))
+	s := fmt.Sprintf("Changed %s, %s", v.Time.Local().Format(timeText), sizeText(v.Size))
+	if v.Snapshot == "" { // a version that a bucket keeps
+		return s
+	}
+	return s + "   (snapshot " + printable(v.Snapshot) + ")"
+}
+
+// openHistory finds where the earlier versions of the files of s are: in the
+// snapshots of a server, or in the versions that a bucket keeps. from is h
+// for the dialogs.
+func (a *app) openHistory(s drive.Service) (h *drive.History, from historian, err error) {
+	if s.S3() {
+		p, err := awsconf.Find(s.Profile)
+		if err != nil {
+			return nil, nil, err
+		}
+		if h, err = drive.OpenS3History(a.ctx, p, s); err != nil {
+			return nil, nil, s3Problem(p, err)
+		}
+		return h, bucketVersions{h, p}, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, nil, err
+	}
+	if h, err = drive.OpenHistory([]string{exe, "ssh-exec", s.Alias}, s.Root); err != nil {
+		return nil, nil, err
+	}
+	return h, h, nil
+}
+
+// bucketVersions says in the words of s3Text why a folder cannot be read.
+type bucketVersions struct {
+	*drive.History
+	p awsconf.Profile
+}
+
+func (b bucketVersions) Folder(dir string) ([]drive.HistoryEntry, []drive.Snapshot, error) {
+	list, snaps, err := b.History.Folder(dir)
+	return list, snaps, s3Problem(b.p, err)
+}
+
+// s3Problem is err, in the words of s3Text when it has some.
+func s3Problem(p awsconf.Profile, err error) error {
+	for _, known := range []error{drive.ErrS3SignIn, drive.ErrS3Keys, drive.ErrS3Denied, drive.ErrS3NoBucket} {
+		if errors.Is(err, known) {
+			return errors.New(strings.TrimSuffix(s3Text(p, err), "."))
+		}
+	}
+	return err
 }
 
 func sizeText(n int64) string {
