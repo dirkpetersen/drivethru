@@ -120,6 +120,7 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | `--service-name` | the first part of the server name. A service with the same name is replaced. |
 | `--folder` | your home folder on the server |
 | `--drive-letter` | the letter already in use by DriveThru, else the first free one counting down from `T` |
+| `--cache-dir` | `auto`: the normal place, see *Files* below. Or the full path of a folder on this computer. |
 | `--vfs-cache-max-size` | `auto`: half of the free disk space. Or a size such as `20G`. |
 | `--vfs-cache-max-age` | `24h` |
 | `--vfs-cache-min-free-space` | `2G` |
@@ -151,6 +152,8 @@ DriveThru writes its server entry in OpenSSH format to `~/.ssh/config.d/drivethr
 | SSH entry | `%USERPROFILE%\.ssh\config.d\drivethru` | `~/.ssh/config.d/drivethru` | `~/.ssh/config.d/drivethru` |
 | File cache | `%LOCALAPPDATA%\DriveThru\` | `~/Library/Caches/DriveThru/` | `~/.cache/DriveThru/` |
 | Log | `%USERPROFILE%\.local\state\drivethru\drivethru.log` | `~/.local/state/drivethru/drivethru.log` | `~/.local/state/drivethru/drivethru.log` |
+
+`--cache-dir` moves the file cache, for example when the home folder is on a network drive or has a quota: `drivethru --unattended --cache-dir /scratch/$USER/drivethru`. See [Another folder for the cache](https://dirkpetersen.github.io/drivethru/cache/#another-folder-for-the-cache).
 
 ### Cache settings
 

@@ -32,6 +32,7 @@ type setup struct {
 	letter     string
 	macMount   string // drive.MacNFS, drive.MacFUSE or "" when not given
 	cache      drive.CacheLimits
+	cacheDir   string // "" when not given
 }
 
 // parseSetup reads the options. Without --unattended they are the values the
@@ -54,6 +55,7 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	fs.StringVar(&o.cache.MaxSize, "vfs-cache-max-size", "", "largest `size` of the cache on this computer, for example 20G (default: auto, half of the free disk space)")
 	fs.StringVar(&o.cache.MaxAge, "vfs-cache-max-age", "", "`time` after which files not used are removed from the cache, for example 12h or 7d (default: 24h)")
 	fs.StringVar(&o.cache.MinFree, "vfs-cache-min-free-space", "", "free disk space the cache leaves, a `size` such as 5G (default: 2G)")
+	fs.StringVar(&o.cacheDir, "cache-dir", "", "`folder` on this computer for the cache, or auto for the normal one")
 	noMacFUSE := fs.Bool("no-mac-fuse", false, "on a Mac, do not use macFUSE when it is installed")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -73,6 +75,9 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 		return o, err
 	}
 	var err error
+	if o.cacheDir, err = drive.CleanCacheDir(o.cacheDir); err != nil {
+		return o, err
+	}
 	if o.letter, err = drive.CleanLetter(o.letter); err != nil {
 		return o, err
 	}
@@ -126,6 +131,17 @@ func (o setup) options(d *drive.Drive) {
 		d.MacMount = o.macMount
 	}
 	d.Cache.Update(o.cache)
+}
+
+// moveCache changes the cache folder in d when --cache-dir asks for it, and
+// returns what to tell the user, also when it did not work.
+func (o setup) moveCache(d *drive.Drive) string {
+	note, err := d.MoveCache(o.cacheDir)
+	if err != nil {
+		note = err.Error()
+		return strings.ToUpper(note[:1]) + note[1:] + "."
+	}
+	return note
 }
 
 // apply puts all options into d.
@@ -183,6 +199,10 @@ func runUnattended(ctx context.Context, o setup, stderr io.Writer) int {
 		if err := winFspQuiet(ctx); err != nil { // before anything is installed
 			return err
 		}
+		note, err := d.MoveCache(o.cacheDir)
+		if err != nil {
+			return err
+		}
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -203,6 +223,9 @@ func runUnattended(ctx context.Context, o setup, stderr io.Writer) int {
 		}
 		if err := drive.Save(d); err != nil {
 			return err
+		}
+		if note != "" {
+			logSetup(stderr, "NOTICE: ", note)
 		}
 		if first {
 			if err := autostart.Set(true, exe); err != nil {
@@ -257,8 +280,10 @@ func winFspQuiet(ctx context.Context) error {
 }
 
 // report writes err to stderr and to the log: the Windows program has no console.
-func report(stderr io.Writer, err error) {
-	fmt.Fprintf(stderr, "drivethru: %v\n", err)
+func report(stderr io.Writer, err error) { logSetup(stderr, "ERROR : ", err.Error()) }
+
+func logSetup(stderr io.Writer, level, text string) {
+	fmt.Fprintf(stderr, "drivethru: %s\n", text)
 	d, derr := stateDir()
 	if derr != nil || os.MkdirAll(d, 0o700) != nil {
 		return
@@ -268,5 +293,5 @@ func report(stderr io.Writer, err error) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s ERROR : setup: %v\n", time.Now().Format("2006/01/02 15:04:05"), err)
+	fmt.Fprintf(f, "%s %ssetup: %s\n", time.Now().Format("2006/01/02 15:04:05"), level, strings.ReplaceAll(text, "\n\n", " "))
 }

@@ -17,6 +17,7 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | `--folder` | The home folder on the server |
 | `--drive-letter` | The letter DriveThru already uses, otherwise the first free one counting down from `T` |
 | `--no-mac-fuse` | Off: on a Mac with [macFUSE](how-it-works.md#macfuse), DriveThru uses it. With this option it uses NFS, also when macFUSE is installed later. `--no-mac-fuse=false` turns macFUSE on again. |
+| `--cache-dir` | `auto`: [the normal place](cache.md#where-things-are) |
 | `--vfs-cache-max-size` | `auto`: half of the free disk space |
 | `--vfs-cache-max-age` | `24h` |
 | `--vfs-cache-min-free-space` | `2G` |
@@ -27,7 +28,7 @@ Without `--unattended`, the same options fill in the setup questions.
 
 ### Cache
 
-The three cache options have the names and the notation of [rclone mount](https://rclone.org/commands/rclone_mount/), which explains them in detail under [VFS File Caching](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
+`--cache-dir` puts the cache in [another folder](cache.md#another-folder-for-the-cache). The other three cache options have the names and the notation of [rclone mount](https://rclone.org/commands/rclone_mount/), which explains them in detail under [VFS File Caching](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
 
 ```powershell
 drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-max-age 7d --vfs-cache-min-free-space 5G

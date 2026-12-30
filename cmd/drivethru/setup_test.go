@@ -2,7 +2,9 @@ package main
 
 import (
 	"io"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/dirkpetersen/drivethru/internal/account"
@@ -95,7 +97,7 @@ func TestParseSetup(t *testing.T) {
 	if o, err := parseSetup([]string{"--ssh-server", "h.example.edu"}, io.Discard); err != nil || o.service.Name != "h" || o.service.User != account.Name() {
 		t.Errorf("defaults: %+v %v", o, err)
 	}
-	for _, bad := range [][]string{{"--username", "x"}, {"--nope"}, {"extra"}, {"--ssh-server", "a b"}, {"--drive-letter", "C"}, {"--vfs-cache-max-size", "10"}, {"--vfs-cache-max-age", "soon"}} {
+	for _, bad := range [][]string{{"--username", "x"}, {"--nope"}, {"extra"}, {"--ssh-server", "a b"}, {"--drive-letter", "C"}, {"--vfs-cache-max-size", "10"}, {"--vfs-cache-max-age", "soon"}, {"--cache-dir", "cache"}} {
 		if _, err := parseSetup(bad, io.Discard); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -156,6 +158,28 @@ func TestNoMacFUSE(t *testing.T) {
 		if d.MacMount != want {
 			t.Errorf("%q after %q: %q, want %q", c.args, c.before, d.MacMount, want)
 		}
+	}
+}
+
+func TestCacheDirOption(t *testing.T) {
+	for _, k := range []string{"LocalAppData", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(k, t.TempDir()) // not the user's own cache
+	}
+	dir := filepath.Join(t.TempDir(), "cache")
+	d := drive.Drive{Letter: "Q"}
+	for _, c := range []struct{ arg, want, note string }{
+		{dir, dir, "The cache is now in " + dir + "."},
+		{"", dir, ""}, // not given: it stays
+		{"auto", "", "The cache is now in "},
+		{filepath.Join(dir, "\x01?", "x") + "\n", "", "The cache folder"},
+	} {
+		o := setup{cacheDir: c.arg}
+		if note := o.moveCache(&d); d.CacheDir != c.want || !strings.HasPrefix(note, c.note) || c.note == "" && note != "" {
+			t.Errorf("%q: %q, %q", c.arg, d.CacheDir, note)
+		}
+	}
+	if o, err := parseSetup([]string{"--unattended", "--cache-dir", dir + "/"}, io.Discard); err != nil || o.cacheDir != dir {
+		t.Errorf("%q, %v", o.cacheDir, err)
 	}
 }
 

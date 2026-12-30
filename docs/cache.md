@@ -30,6 +30,37 @@ An [unattended setup](unattended.md#cache) can set these three limits.
 !!! warning "Do not delete the cache by hand"
     It can hold saved files that are not on the server yet. Wait until the icon is blue.
 
+## Another folder for the cache
+
+If your home folder is on a network drive or has a quota, as on many shared Linux computers, put the cache on a local disk:
+
+=== "Linux"
+
+    ```
+    drivethru --unattended --cache-dir /scratch/$USER/drivethru
+    ```
+
+=== "macOS"
+
+    ```
+    ~/.local/bin/drivethru --unattended --cache-dir /Volumes/Data/drivethru-cache
+    ```
+
+=== "Windows"
+
+    ```powershell
+    & "$HOME\.local\bin\drivethru.exe" --unattended --cache-dir D:\DriveThru-cache
+    ```
+
+This needs a DriveThru that is already set up. A DriveThru that is running connects again with the new folder within seconds, so save and close your files first. The setting is kept; `--cache-dir auto` goes back to the normal folder.
+
+- **Everything must be uploaded first.** While saved files wait for their upload, DriveThru changes nothing and says so. Wait until the icon is blue.
+- **The old cache stays** where it is. When the icon is blue again, you can delete the folders `vfs` and `vfsMeta` in the old folder.
+- **The folder is for you only.** DriveThru creates it that way. It refuses a folder that belongs to someone else, that other users can change (on Windows: open), or that has other files in it.
+- **Use a disk of the computer.** A network drive works, but it is slower, and DriveThru warns you. Do not use a folder that is emptied automatically: a saved file could be deleted before it is uploaded.
+
+The result, also of a refusal, is in the [log](#where-things-are). Without `--unattended` DriveThru shows it in a window.
+
 ## Your home directory
 
 You cannot store new files or folders in your home directory on a server, only open and edit the files that are already there. If you copy something there, it is refused at once and DriveThru tells you why. This also applies to folders inside the home directory.

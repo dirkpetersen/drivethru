@@ -76,7 +76,8 @@ func initRclone() error {
 		if dir, err = os.UserCacheDir(); err != nil {
 			return
 		}
-		err = config.SetCacheDir(filepath.Join(dir, "DriveThru"))
+		cacheHome = filepath.Join(dir, "DriveThru")
+		err = config.SetCacheDir(cacheHome)
 	})
 	return err
 }
@@ -199,7 +200,7 @@ func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 // the login the helper holds. A service that cannot be opened is left out
 // and reported in Failed; Mount fails when none can. All changes pass g.
 func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd func(alias string) []string) (*Mounted, error) {
-	if err := initRclone(); err != nil {
+	if err := useCache(d); err != nil {
 		return nil, fmt.Errorf("setting up rclone: %w", err)
 	}
 	var (

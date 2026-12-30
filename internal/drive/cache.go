@@ -1,13 +1,9 @@
 package drive
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"strings"
 
 	rfs "github.com/rclone/rclone/fs"
@@ -110,24 +106,10 @@ func autoCacheSize(dir string) (int64, error) {
 // cacheUsed adds up the cached parts of the files. The files themselves are
 // sparse, so their sizes say nothing.
 func cacheUsed(dir string) (n int64, err error) {
-	err = filepath.WalkDir(filepath.Join(dir, "vfsMeta"), func(p string, e fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // no cache yet, or just removed
+	err = eachCached(dir, func(_ string, i cacheInfo) {
+		for _, r := range i.Rs {
+			n += r.Size
 		}
-		if err != nil || e.IsDir() {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return nil
-		}
-		var info struct{ Rs []struct{ Size int64 } }
-		if json.Unmarshal(b, &info) == nil {
-			for _, r := range info.Rs {
-				n += r.Size
-			}
-		}
-		return nil
-	})
+	}, func(error) error { return nil })
 	return n, err
 }

@@ -1,5 +1,11 @@
 # Release notes
 
+## Next version
+
+**New**
+
+- `--cache-dir` puts the [cache in another folder](cache.md#another-folder-for-the-cache), for example when your home folder is on a network drive or has a quota.
+
 ## v1.2.3
 
 **New**
