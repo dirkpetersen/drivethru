@@ -87,6 +87,6 @@ $p.ExitCode
 | To | Why |
 |---|---|
 | Your SSH servers, usually port 22 | Files and sign-in |
-| `api.github.com`, `github.com` and GitHub's download servers | To install WinFsp, and to look for a new version: once a day, and when a user opens **About DriveThru…** |
+| `api.github.com`, `github.com` and GitHub's download servers | To install WinFsp, and to look for a new version and download it: once a day, and when a user opens **About DriveThru…** |
 
 DriveThru sends no usage data. If a computer cannot reach GitHub, everything else works.

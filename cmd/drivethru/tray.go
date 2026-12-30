@@ -78,6 +78,9 @@ func runTray(ctx context.Context, o setup) int {
 		dialog.Info(ctx, title, err.Error())
 		return 1
 	}
+	if !alone(ctx) { // before anything changes
+		return 0
+	}
 	if selfInstall(ctx, o.args) {
 		return 0
 	}
@@ -132,6 +135,10 @@ func (a *app) ready() {
 		<-a.ctx.Done()
 		quit()
 	}()
+	go watchQuit(a.ctx, func() {
+		a.disconnect()
+		quit()
+	})
 	go a.watchUploads()
 	go a.watchReleases()
 	go func() {

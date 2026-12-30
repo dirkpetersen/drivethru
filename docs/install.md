@@ -98,9 +98,9 @@ You do not need to change `/etc/fuse.conf`. In a container, the device `/dev/fus
 
 ## Upgrade
 
-DriveThru looks for a new version shortly after it starts, and then once a day. It tells you once about each new version and asks whether you want to upgrade. If you choose **No**, nothing changes, and the menu has **Upgrade to …** for later. You can also choose **About DriveThru…** at any time.
+DriveThru looks for a new version shortly after it starts, and then once a day. It downloads a new version in the background (20 to 45 MB), checks its SHA-256 checksum, and then asks you once whether to install it. If you choose **No**, nothing changes, and the menu has **Upgrade to …** for later. You can also choose **About DriveThru…** at any time.
 
-For an upgrade, DriveThru downloads the file, checks its SHA-256 checksum, disconnects the drive and starts the new version. Close files that are open on the drive first. After the upgrade you may have to sign in again.
+For an upgrade, DriveThru checks the downloaded file again, disconnects the drive and starts the new version. Close files that are open on the drive first. After the upgrade you may have to sign in again.
 
 DriveThru does not tell you about new versions when your IT department installed it in a system folder, or when you built it yourself with other options.
 

@@ -11,6 +11,7 @@ require (
 	github.com/kevinburke/ssh_config v1.6.0
 	github.com/pkg/sftp v1.13.13
 	github.com/rclone/rclone v1.76.1
+	github.com/shirou/gopsutil/v4 v4.26.9
 	github.com/tc-hib/winres v0.3.1
 	github.com/willscott/go-nfs v0.1.0
 	github.com/winfsp/cgofuse v1.6.1-0.20260531120352-2fa812d1bdc7
@@ -57,7 +58,6 @@ require (
 	github.com/prometheus/procfs v0.22.0 // indirect
 	github.com/rasky/go-xdr v0.0.0-20170124162913-1a41d1a06c93 // indirect
 	github.com/rfjakob/eme v1.2.0 // indirect
-	github.com/shirou/gopsutil/v4 v4.26.9 // indirect
 	github.com/skratchdot/open-golang v0.0.0-20200116055534-eef842397966 // indirect
 	github.com/smarty/assertions v1.16.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect

@@ -27,6 +27,18 @@ func TestHelperChild(t *testing.T) {
 	switch os.Getenv("DRIVETHRU_CHILD") {
 	case "":
 		t.Skip("only for the tests of the helper")
+	case "wait":
+		os.Stdout.WriteString("ready\n")
+		time.Sleep(time.Minute)
+	case "previous":
+		ctx := context.Background()
+		first := onlyPid(previous(ctx), os.Getenv("DRIVETHRU_PID"))
+		if len(first) != 1 {
+			t.Fatal("does not find the first")
+		}
+		if left := killPrevious(ctx, first); len(left) != 0 {
+			t.Fatal("the first still runs")
+		}
 	case "tray": // signs in, which starts a helper, and then waits
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()

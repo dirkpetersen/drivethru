@@ -67,7 +67,8 @@ func get(ctx context.Context, url, accept string) (*http.Response, error) {
 }
 
 // Download saves the first file whose name match accepts in dir and returns
-// its path.
+// its path. A file that is already there and has the right checksum is not
+// downloaded again.
 func (r Release) Download(ctx context.Context, dir string, match func(name string) bool) (string, error) {
 	for _, a := range r.Assets {
 		if match(a.Name) {
@@ -85,12 +86,15 @@ func (r Release) download(ctx context.Context, dir string, a Asset) (string, err
 	if !ok || len(sum) != 2*sha256.Size {
 		return "", fmt.Errorf("GitHub has no checksum for %s", a.Name)
 	}
+	path := filepath.Join(dir, filepath.Base(a.Name))
+	if have(path, sum) {
+		return path, nil
+	}
 	resp, err := get(ctx, a.URL, "application/octet-stream")
 	if err != nil {
 		return "", fmt.Errorf("downloading %s: %w", a.Name, err)
 	}
 	defer resp.Body.Close()
-	path := filepath.Join(dir, filepath.Base(a.Name))
 	f, err := os.Create(path)
 	if err != nil {
 		return "", err
@@ -108,6 +112,18 @@ func (r Release) download(ctx context.Context, dir string, a Asset) (string, err
 		return "", fmt.Errorf("downloading %s: %w", a.Name, err)
 	}
 	return path, nil
+}
+
+// have reports whether the file path has the SHA-256 checksum sum.
+func have(path, sum string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	return err == nil && strings.EqualFold(sum, hex.EncodeToString(h.Sum(nil)))
 }
 
 // Newer reports whether the release tag is newer than the version current.

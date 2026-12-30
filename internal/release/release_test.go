@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,9 +17,11 @@ func TestDownload(t *testing.T) {
 	const body = "program"
 	sum := sha256.Sum256([]byte(body))
 	good := "sha256:" + hex.EncodeToString(sum[:])
+	downloads := 0
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/o/p/releases/latest" {
+			downloads++
 			fmt.Fprint(w, body)
 			return
 		}
@@ -50,6 +53,23 @@ func TestDownload(t *testing.T) {
 			}
 		} else if e, _ := os.ReadDir(dir); len(e) > 0 {
 			t.Errorf("%s left %v", name, e)
+		}
+	}
+	// A complete file is used again, a damaged one is not.
+	dir := t.TempDir()
+	good1 := func(n string) bool { return n == "good" }
+	for i, want := range []int{1, 1, 2} {
+		if i == 0 {
+			downloads = 0
+		}
+		if i == 2 {
+			if err := os.WriteFile(filepath.Join(dir, "good"), []byte("prog"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := r.Download(context.Background(), dir, good1)
+		if b, _ := os.ReadFile(p); err != nil || string(b) != body || downloads != want {
+			t.Errorf("%d: %q, %v, %d downloads, want %d", i, b, err, downloads, want)
 		}
 	}
 	if _, err := Latest(context.Background(), "o/other"); err == nil {

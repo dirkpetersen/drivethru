@@ -26,8 +26,8 @@ Change `SERVER` and `SERVICE`. Add other [options](unattended.md#options), such 
 #!/bin/sh
 SERVER="login.example.edu"
 SERVICE="hpc"
-VERSION="v1.2.0"
-SHA256="98943efe0cfb14e3ed05a8472d98618e53492bec86c2787badcf2dacd36201e4"
+VERSION="v1.2.1"
+SHA256="c7dd6bb7ff08a1e9e8d19112c6b8453954f26411592d5ceebafab8584c475bfb"
 
 set -e
 cd /
