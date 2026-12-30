@@ -66,7 +66,7 @@ func NewGuard(alarm func()) (*Guard, error) {
 	return g, nil
 }
 
-func holdFile() string { return filepath.Join(config.GetCacheDir(), "ransomware-hold.json") }
+func holdFile() string { return filepath.Join(cacheHome, "ransomware-hold.json") }
 
 // Held returns the files that raised the alarm, or nil when changes flow.
 func (g *Guard) Held() []string {
@@ -132,11 +132,11 @@ func (g *Guard) mark(name string) {
 	}
 }
 
-// SetAside moves everything in the cache, with the changes that never
+// SetAside moves everything in the cache of d, with the changes that never
 // reached the servers, to a new folder and returns it. The drive must be
 // disconnected.
-func SetAside() (string, error) {
-	if err := initRclone(); err != nil {
+func SetAside(d Drive) (string, error) {
+	if err := useCache(d); err != nil {
 		return "", err
 	}
 	dir := filepath.Join(config.GetCacheDir(), "set-aside", time.Now().Format("2006-01-02 15.04.05"))
@@ -144,11 +144,11 @@ func SetAside() (string, error) {
 		return "", err
 	}
 	// The metadata first: without it rclone uploads nothing from the cache.
-	for _, d := range []string{"vfsMeta", "vfs"} {
-		from := filepath.Join(config.GetCacheDir(), d)
+	for _, name := range []string{"vfsMeta", "vfs"} {
+		from := filepath.Join(config.GetCacheDir(), name)
 		var err error
 		for range 20 { // files can stay open for a moment after the disconnect
-			if err = os.Rename(from, filepath.Join(dir, d)); err == nil || errors.Is(err, os.ErrNotExist) {
+			if err = os.Rename(from, filepath.Join(dir, name)); err == nil || errors.Is(err, os.ErrNotExist) {
 				err = nil
 				break
 			}

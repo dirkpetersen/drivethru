@@ -175,7 +175,7 @@ func TestClearCache(t *testing.T) {
 	o.Close()
 
 	// The same files without a drive.
-	if _, err = ClearCache(); err != nil {
+	if _, err = ClearCache(Drive{}); err != nil {
 		t.Error(err)
 	}
 	if c.Exists("one/open") || !c.Exists("one/new") {

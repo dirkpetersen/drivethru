@@ -169,7 +169,19 @@ func (a *app) listUploads(caption string) {
 
 // clearCache removes the files from the cache that are on the server anyway.
 func (a *app) clearCache() {
-	used, err := drive.CacheUsed()
+	a.mu.Lock()
+	m, d := a.m, a.d
+	if m == nil {
+		m = a.closing
+	}
+	a.mu.Unlock()
+	var used int64
+	var err error
+	if m != nil {
+		used, err = m.CacheUsed()
+	} else {
+		used, err = drive.CacheUsed(d)
+	}
 	if err != nil {
 		dialog.Info(a.ctx, title, "The cache cannot be read: "+err.Error())
 		return
@@ -183,7 +195,8 @@ func (a *app) clearCache() {
 		return
 	}
 	a.mu.Lock()
-	m, closing := a.m, a.closing != nil
+	m, d = a.m, a.d // they can have changed meanwhile
+	closing := a.closing != nil
 	a.mu.Unlock()
 	var freed int64
 	switch {
@@ -192,7 +205,7 @@ func (a *app) clearCache() {
 	case closing:
 		err = errors.New("the drive is being disconnected. Try again in a minute")
 	default:
-		freed, err = drive.ClearCache()
+		freed, err = drive.ClearCache(d)
 	}
 	a.end()
 	text := "Removed " + sizeText(freed) + " from the cache."

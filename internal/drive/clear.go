@@ -15,11 +15,16 @@ import (
 )
 
 // CacheUsed is how many bytes of files the cache has.
-func CacheUsed() (int64, error) {
+func (m *Mounted) CacheUsed() (int64, error) { return cacheUsed(config.GetCacheDir()) }
+
+// CacheUsed is Mounted.CacheUsed for a drive with the settings d that is not
+// connected. rclone's own setting is then the folder of the last connect, or
+// the normal one: d can say another.
+func CacheUsed(d Drive) (int64, error) {
 	if err := initRclone(); err != nil {
 		return 0, err
 	}
-	return cacheUsed(config.GetCacheDir())
+	return cacheUsed(d.nextCache())
 }
 
 // ClearCache removes the files from the cache that no program has open and
@@ -54,12 +59,15 @@ func clearLive(v *vfs.VFS) (freed int64, err error) {
 	return freed, nil
 }
 
-// ClearCache is Mounted.ClearCache for a drive that is not connected.
-func ClearCache() (freed int64, err error) {
+// ClearCache is Mounted.ClearCache for a drive with the settings d that is not
+// connected. It removes nothing but DriveThru's cached files: the user chose
+// the folder, so it can have others, also of another rclone.
+func ClearCache(d Drive) (freed int64, err error) {
 	if err := initRclone(); err != nil {
 		return 0, err
 	}
-	data, meta := filepath.Join(config.GetCacheDir(), "vfs"), filepath.Join(config.GetCacheDir(), "vfsMeta")
+	dir := d.nextCache()
+	data, meta := filepath.Join(dir, "vfs", cacheName), filepath.Join(dir, "vfsMeta", cacheName)
 	var failed error
 	err = filepath.WalkDir(meta, func(p string, e fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {

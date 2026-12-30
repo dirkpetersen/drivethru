@@ -9,6 +9,7 @@
 - **Look before you restore:** open an earlier version as a read-only copy, or open a snapshot in File Explorer from the same window.
 - **[Waiting uploads…](using.md#files-that-wait-for-their-upload)** in the menu shows which files are not on the server yet, why an upload failed, and can try again at once.
 - **[Clear cache…](cache.md#clear-the-cache)** in the menu removes the copies on this computer that are also on the server.
+- `--cache-dir` puts the [cache in another folder](cache.md#another-folder-for-the-cache), for example when your home folder is on a network drive or has a quota.
 
 **Changed**
 

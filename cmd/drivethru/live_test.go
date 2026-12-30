@@ -98,12 +98,17 @@ func startLive(t *testing.T, parent string, setup func(root string) string) *liv
 	return &live{home: home, root: root, dir: filepath.Join(m.point, d.Name), m: m, remote: remote}
 }
 
+// liveCache is not the normal cache folder: this also tests --cache-dir.
+func liveCache() string {
+	cache, _ := os.UserCacheDir()
+	return filepath.Join(cache, "other", "cache")
+}
+
 // inCache reports whether a file named name is in the VFS cache (Office
 // needs the cache on).
 func (l *live) inCache(name string) bool {
 	found := false
-	cache, _ := os.UserCacheDir()
-	filepath.Walk(filepath.Join(cache, "DriveThru", "vfs"), func(p string, _ os.FileInfo, _ error) error {
+	filepath.Walk(filepath.Join(liveCache(), "vfs"), func(p string, _ os.FileInfo, _ error) error {
 		found = found || filepath.Base(p) == name
 		return nil
 	})

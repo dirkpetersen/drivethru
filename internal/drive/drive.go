@@ -22,6 +22,9 @@ type Drive struct {
 	MacMount string      `json:"mac_mount,omitempty"` // MacFUSE or MacNFS; "" means the user was not asked yet, and NFS
 	Services []Service   `json:"services"`
 	Cache    CacheLimits `json:"cache,omitzero"`
+	CacheDir string      `json:"cache_dir,omitempty"` // "" means cacheHome
+	// OldCacheDir was the cache folder before. Uploads can still wait there.
+	OldCacheDir string `json:"old_cache_dir,omitempty"`
 	// Account is the user name on every server (Enterprise edition), as the
 	// user typed it. "" means not asked, or that the computer knows it.
 	Account string `json:"account,omitempty"`

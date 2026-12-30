@@ -166,16 +166,22 @@ func (a *app) start() {
 		}
 		a.mu.Lock()
 		a.first.options(&a.d)
+		note := a.first.moveCache(&a.d)
 		a.mu.Unlock()
+		if note != "" {
+			dialog.Info(a.ctx, title, note)
+		}
 		go a.addService()
 		return
 	}
 	if err == nil {
 		d, err = enforceAccount(d)
 	}
+	note := ""
 	if err == nil {
 		old := d
-		if a.first.options(&d); !reflect.DeepEqual(d, old) {
+		a.first.options(&d)
+		if note = a.first.moveCache(&d); !reflect.DeepEqual(d, old) {
 			err = drive.Save(d)
 		}
 	}
@@ -187,6 +193,9 @@ func (a *app) start() {
 	a.d = d
 	a.mu.Unlock()
 	a.showServices()
+	if note != "" {
+		go dialog.Info(a.ctx, title, note)
+	}
 	a.connectAuto()
 	if a.guard.Held() != nil { // since before a restart
 		go a.warnEncrypted()
@@ -1026,7 +1035,10 @@ func (a *app) discardChanges() {
 		return
 	}
 	a.disconnect()
-	dir, err := drive.SetAside()
+	a.mu.Lock()
+	d := a.d
+	a.mu.Unlock()
+	dir, err := drive.SetAside(d)
 	if err == nil {
 		a.release(false)
 	}

@@ -76,7 +76,8 @@ func initRclone() error {
 		if dir, err = os.UserCacheDir(); err != nil {
 			return
 		}
-		err = config.SetCacheDir(filepath.Join(dir, "DriveThru"))
+		cacheHome = filepath.Join(dir, "DriveThru")
+		err = config.SetCacheDir(cacheHome)
 	})
 	return err
 }
@@ -177,6 +178,10 @@ func sftpRemote(s Service, sshCmd []string) (string, error) {
 	}).String() + ":" + s.Root, nil
 }
 
+// cacheName is the name of the combined remote, and so of its folder in vfs
+// and vfsMeta in the cache.
+const cacheName = "services"
+
 // combined shows each remote (an rclone path) as the folder it is keyed by.
 func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 	info, err := rfs.Find("combine")
@@ -189,7 +194,7 @@ func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 	}
 	// The name is also the VFS cache folder. It and the service names must
 	// stay the same, so that waiting uploads continue at the next connect.
-	return info.NewFs(ctx, "services", "", defaults(info.Options, map[string]string{"upstreams": up.String()}))
+	return info.NewFs(ctx, cacheName, "", defaults(info.Options, map[string]string{"upstreams": up.String()}))
 }
 
 // Mount shows services as folders of the drive d. sshCmd returns the command
@@ -197,7 +202,7 @@ func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 // the login the helper holds. A service that cannot be opened is left out
 // and reported in Failed; Mount fails when none can. All changes pass g.
 func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd func(alias string) []string) (*Mounted, error) {
-	if err := initRclone(); err != nil {
+	if err := useCache(d); err != nil {
 		return nil, fmt.Errorf("setting up rclone: %w", err)
 	}
 	var (
