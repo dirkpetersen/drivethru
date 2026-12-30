@@ -20,6 +20,7 @@ import (
 type fuseFS struct {
 	*cmount.FS
 	r     *homeRule
+	snaps *guardedFs // finds hidden snapshot folders; may be nil
 	open  *openFiles
 	using sync.Map // *access by handle
 	ready chan struct{}
@@ -30,8 +31,39 @@ type fuseFS struct {
 func (f *fuseFS) Init()    { f.FS.Init(); close(f.ready) }
 func (f *fuseFS) Destroy() { f.FS.Destroy(); f.once.Do(func() { close(f.gone) }) }
 
+func (f *fuseFS) Getattr(name string, stat *fuse.Stat_t, fh uint64) int {
+	f.snaps.findSnapshot(f.VFS, name)
+	return f.FS.Getattr(name, stat, fh)
+}
+
+func (f *fuseFS) Opendir(name string) (int, uint64) {
+	f.snaps.findSnapshot(f.VFS, name)
+	return f.FS.Opendir(name)
+}
+
+func (f *fuseFS) Readdir(dir string, fill func(name string, stat *fuse.Stat_t, ofst int64) bool, ofst int64, fh uint64) int {
+	return f.FS.Readdir(dir, func(name string, stat *fuse.Stat_t, ofst int64) bool {
+		return f.snaps.hidden(dir, name) || fill(name, stat, ofst)
+	}, ofst, fh)
+}
+
+func (f *fuseFS) Rmdir(name string) int {
+	if f.snaps.readOnly(f.VFS, name) {
+		return -fuse.EACCES
+	}
+	f.snaps.forgetSnapshots(f.VFS, name)
+	return f.FS.Rmdir(name)
+}
+
+func (f *fuseFS) Utimens(name string, tmsp []fuse.Timespec) int {
+	if f.snaps.readOnly(f.VFS, name) {
+		return -fuse.EACCES
+	}
+	return f.FS.Utimens(name, tmsp)
+}
+
 func (f *fuseFS) CreateEx(name string, mode uint32, fi *fuse.FileInfo_t) int {
-	if !f.r.create(name) {
+	if f.snaps.readOnly(f.VFS, name) || !f.r.create(name) {
 		fi.Fh = ^uint64(0)
 		return -fuse.EACCES
 	}
@@ -39,6 +71,10 @@ func (f *fuseFS) CreateEx(name string, mode uint32, fi *fuse.FileInfo_t) int {
 }
 
 func (f *fuseFS) OpenEx(name string, fi *fuse.FileInfo_t) int {
+	if fi.Flags&(fuse.O_ACCMODE|fuse.O_TRUNC) != fuse.O_RDONLY && f.snaps.readOnly(f.VFS, name) {
+		fi.Fh = ^uint64(0)
+		return -fuse.EACCES
+	}
 	flags := 0
 	if fi.Flags&fuse.O_TRUNC != 0 {
 		flags = os.O_TRUNC
@@ -94,6 +130,9 @@ func (f *fuseFS) Write(name string, b []byte, off int64, fh uint64) (n int) {
 }
 
 func (f *fuseFS) Truncate(name string, size int64, fh uint64) (errc int) {
+	if f.snaps.readOnly(f.VFS, name) {
+		return -fuse.EACCES
+	}
 	namesOf(f.VFS).alone(func() { errc = f.FS.Truncate(name, size, fh) })
 	return errc
 }
@@ -116,26 +155,27 @@ func (f *fuseFS) Create(name string, flags int, mode uint32) (int, uint64) {
 }
 
 func (f *fuseFS) Mkdir(name string, mode uint32) int {
-	if !f.r.create(name) {
+	if f.snaps.readOnly(f.VFS, name) || !f.r.create(name) {
 		return -fuse.EACCES
 	}
 	return f.FS.Mkdir(name, mode)
 }
 
 func (f *fuseFS) Symlink(target, link string) int {
-	if !f.r.create(link) {
+	if f.snaps.readOnly(f.VFS, link) || !f.r.create(link) {
 		return -fuse.EACCES
 	}
 	return f.FS.Symlink(target, link)
 }
 
 func (f *fuseFS) Rename(from, to string) int {
-	if !f.r.rename(from, to) {
+	if f.snaps.readOnly(f.VFS, from, to) || !f.r.rename(from, to) {
 		return -fuse.EACCES
 	}
 	if f.open.below(from) { // rclone would lose what is written there
 		return -fuse.EBUSY
 	}
+	f.snaps.forgetSnapshots(f.VFS, from)
 	errc := result(func(do func() error) error { return renameFile(f.VFS, from, to, do) },
 		func() int { return f.FS.Rename(from, to) })
 	if errc == 0 {
@@ -145,6 +185,9 @@ func (f *fuseFS) Rename(from, to string) int {
 }
 
 func (f *fuseFS) Unlink(name string) int {
+	if f.snaps.readOnly(f.VFS, name) {
+		return -fuse.EACCES
+	}
 	f.r.remove(name)
 	return result(func(do func() error) error { return removeFile(f.VFS, name, do) },
 		func() int { return f.FS.Unlink(name) })
@@ -173,7 +216,7 @@ func newHost(r *homeRule, v *vfs.VFS, opt *mountlib.Options) (*fuseFS, *fuse.Fil
 		open = &g.open
 	}
 	open.use()
-	f := &fuseFS{FS: cmount.NewFS(v, opt), r: r, open: open, ready: make(chan struct{}), gone: make(chan struct{})}
+	f := &fuseFS{FS: cmount.NewFS(v, opt), r: r, snaps: snapshotsOf(v), open: open, ready: make(chan struct{}), gone: make(chan struct{})}
 	host := fuse.NewFileSystemHost(f)
 	host.SetCapReaddirPlus(true) // WinFsp only
 	host.SetCapCaseInsensitive(v.Fs().Features().CaseInsensitive)

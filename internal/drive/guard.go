@@ -174,6 +174,7 @@ type guardedFs struct {
 	sent     atomic.Int64 // bytes uploaded so far
 	once     sync.Once
 	names    names
+	snaps    snapshots
 }
 
 func (g *Guard) wrap(f rfs.Fs) *guardedFs {
@@ -188,6 +189,9 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 			if err := w.check(src.Remote()); err != nil {
 				return nil, err
 			}
+			if w.snaps.inside(remote) {
+				return nil, rfs.ErrorPermissionDenied
+			}
 			o, err := move(ctx, unguarded(src), remote)
 			return w.object(o), err
 		}
@@ -196,6 +200,9 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 		ft.DirMove = func(ctx context.Context, src rfs.Fs, from, to string) error {
 			if err := w.check(from); err != nil {
 				return err
+			}
+			if w.snaps.inside(to) {
+				return rfs.ErrorPermissionDenied
 			}
 			if s, ok := src.(*guardedFs); ok {
 				src = s.Fs
@@ -223,9 +230,13 @@ func (f *guardedFs) Features() *rfs.Features { return f.features }
 // partial matches the end of the temporary name rclone uploads to.
 var partial = regexp.MustCompile(`\.[0-9a-f]{8}\.partial$`)
 
-// check refuses to delete or rename name while changes are held. The
+// check refuses to delete or rename name in a snapshot, and while changes are
+// held. The
 // temporary files of uploads that were already running may finish.
 func (f *guardedFs) check(name string) error {
+	if f.snaps.inside(name) {
+		return rfs.ErrorPermissionDenied
+	}
 	if f.g.Held() != nil && !partial.MatchString(name) {
 		rfs.Errorf(nil, "ransomware guard: not changing %s", name)
 		return rfs.ErrorPermissionDenied
@@ -258,6 +269,9 @@ var errAside = errors.New("this file was replaced or deleted")
 func (f *guardedFs) admit(ctx context.Context, in io.Reader, src rfs.ObjectInfo) (io.Reader, error) {
 	if f.names.isAside(src.Remote()) {
 		return nil, errAside
+	}
+	if f.snaps.inside(src.Remote()) {
+		return nil, rfs.ErrorPermissionDenied
 	}
 	if err := f.wait(ctx); err != nil {
 		return nil, err
@@ -337,6 +351,13 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 	return f.object(o), err
 }
 
+func (f *guardedFs) Mkdir(ctx context.Context, dir string) error {
+	if f.snaps.inside(dir) {
+		return rfs.ErrorPermissionDenied
+	}
+	return f.Fs.Mkdir(ctx, dir)
+}
+
 func (f *guardedFs) Rmdir(ctx context.Context, dir string) error {
 	if err := f.check(dir); err != nil {
 		return err
@@ -355,6 +376,9 @@ func (f *guardedFs) List(ctx context.Context, dir string) (rfs.DirEntries, error
 		if o, ok := e.(rfs.Object); ok {
 			entries[i] = f.object(o)
 		}
+	}
+	if err == nil {
+		entries = f.snaps.add(dir, entries)
 	}
 	return entries, err
 }

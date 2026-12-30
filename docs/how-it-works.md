@@ -18,7 +18,7 @@ graph LR
 
 **SSH helper.** A small background process holds one signed-in SSH connection per server. Every file transfer uses it, so you approve a two-factor request once. It ends when you quit DriveThru.
 
-**Earlier versions.** DriveThru reads the snapshot folders of the storage system over SFTP. A restored file goes to the server like any other change, so it passes the ransomware check too. See [Earlier versions](restore.md#for-it-where-drivethru-looks).
+**Earlier versions.** DriveThru reads the snapshot folders of the storage system over SFTP. A restored file goes to the server like any other change, so it passes the ransomware check too. A snapshot folder that the server hides, such as `.snap`, also opens on the drive by name; DriveThru refuses all changes in it. See [Earlier versions](restore.md#for-it-where-drivethru-looks).
 
 ## Security
 

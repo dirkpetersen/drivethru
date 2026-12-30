@@ -64,6 +64,9 @@ func OpenHistory(cmd []string, root string) (*History, error) {
 	return &History{client: c, stop: stop, base: base}, nil
 }
 
+// Base is the real path of the service's folder on the server.
+func (h *History) Base() string { return h.base }
+
 // Close ends the connection.
 func (h *History) Close() { h.stop() }
 
