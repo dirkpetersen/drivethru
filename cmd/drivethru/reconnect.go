@@ -19,12 +19,39 @@ type retry struct {
 	tries  int
 	next   time.Time
 	gaveUp bool // the server refused the sign-in: only the user can try again
+	hung   int  // how often the server closed the connection at once
 }
 
-// failed plans the next try: after 10, 20, 40 and then every 60 seconds.
-func (r *retry) failed(now time.Time) {
+// hungPauses are the pauses after the server closed the connection: servers
+// block an address that connects too often. After the last one only the user
+// can try again.
+var hungPauses = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+
+// blockedText explains a sign-in that failed with sshx.ErrHungUp.
+const blockedText = "The server closed the connection before the sign-in. It may be blocking your computer for a while, because of too many connections. Wait some time before you try again, or ask the support of the server."
+
+// failed plans the next try after err: after 10, 20, 40 and then every 60
+// seconds when the network is the problem, later and only a few times when the
+// server closed the connection, and never when it refused the sign-in.
+func (r *retry) failed(now time.Time, err error) {
+	r.gaveUp = !errors.Is(err, sshx.ErrUnreachable)
+	if errors.Is(err, sshx.ErrHungUp) {
+		if r.gaveUp = r.hung >= len(hungPauses); !r.gaveUp {
+			r.next = now.Add(hungPauses[r.hung])
+			r.hung++
+		}
+		return
+	}
 	r.next = now.Add(min(10*time.Second<<min(r.tries, 3), time.Minute))
 	r.tries++
+}
+
+// hungUntil is the end of a pause that sleep does not shorten, or zero.
+func (r *retry) hungUntil() time.Time {
+	if r.hung > 0 {
+		return r.next
+	}
+	return time.Time{}
 }
 
 func (r *retry) due(now time.Time) bool { return !r.gaveUp && !now.Before(r.next) }
@@ -111,7 +138,11 @@ func (a *app) login(alias string) error {
 // lostText says that a connection is gone, or "". The caller holds mu.
 func (a *app) lostText() string {
 	if a.m == nil {
-		if a.offline != nil {
+		switch {
+		case a.offline == nil:
+		case a.offline.gaveUp:
+			return "No connection to the server"
+		default:
 			return "No connection to the server, trying again"
 		}
 		return ""
@@ -164,14 +195,14 @@ func (a *app) retryNow(now time.Time, woke bool) (login bool) {
 	a.mu.Lock()
 	drive := false
 	if r := a.offline; r != nil && a.m == nil {
-		if woke {
-			*r = retry{}
+		if woke && !r.gaveUp {
+			*r = retry{hung: r.hung, next: r.hungUntil()}
 		}
 		drive = r.due(now)
 	}
 	for _, r := range a.lost {
 		if woke && !r.gaveUp {
-			*r = retry{}
+			*r = retry{hung: r.hung, next: r.hungUntil()}
 		}
 		login = login || r.due(now)
 	}
@@ -221,14 +252,33 @@ func (a *app) checkLogins() {
 			a.setLost(m, alias, nil)
 		}
 		a.setStatus("")
-		if err == nil || a.ctx.Err() != nil || errors.Is(err, sshx.ErrUnreachable) {
+		if err == nil || a.ctx.Err() != nil {
 			continue
+		}
+		if errors.Is(err, sshx.ErrUnreachable) {
+			a.mu.Lock()
+			r := a.lost[alias]
+			stopped := r != nil && r.gaveUp
+			a.mu.Unlock()
+			if !stopped {
+				continue
+			}
+			err = fmt.Errorf("%s\n\n%w", blockedText, err)
 		}
 		// The server refused: more tries could lock the account, or send one
 		// two-factor request after the other.
 		go dialog.Info(a.ctx, title, "The connection to "+strings.Join(names[alias], ", ")+" was lost and signing in again did not work.\n\n"+err.Error()+
 			"\n\nTo try again, choose the service in the menu, then Connect again.")
 	}
+}
+
+// signInText is err for the user, with the reason when the server may be
+// blocking this computer.
+func signInText(err error) string {
+	if errors.Is(err, sshx.ErrHungUp) {
+		return blockedText + "\n\n" + err.Error()
+	}
+	return err.Error()
 }
 
 // setLost notes whether the login for alias is lost (err) or fine (nil). It
@@ -251,8 +301,7 @@ func (a *app) setLost(m *drive.Mounted, alias string, err error) bool {
 			r = &retry{}
 			a.lost[alias] = r
 		}
-		r.failed(time.Now())
-		r.gaveUp = !errors.Is(err, sshx.ErrUnreachable)
+		r.failed(time.Now(), err)
 	}
 	a.mu.Unlock()
 	a.setStatus("")
@@ -280,6 +329,6 @@ func (a *app) connectService(s drive.Service) {
 	a.setLost(m, s.Alias, err)
 	a.setStatus("")
 	if err != nil && !canceled(err) {
-		dialog.Info(a.ctx, title, s.Name+": "+err.Error())
+		dialog.Info(a.ctx, title, s.Name+": "+signInText(err))
 	}
 }

@@ -109,19 +109,20 @@ func (a *app) reportText() string {
 			most int64
 		}{{"drivethru.log", 512 << 10}, {"ssh-helper.log", 64 << 10}} {
 			head("End of " + f.name)
-			b.WriteString(tail(filepath.Join(dir, f.name), f.most))
+			b.WriteString(drive.CleanLog(tail(filepath.Join(dir, f.name), f.most)))
 		}
 	}
 	return textsafe.RedactSecrets(textsafe.CleanKeepTabs(b.String()))
 }
 
 // testService says whether there is a sign-in, and whether the first server on
-// the way answers. It never signs in, so it asks nothing.
+// the way answers. It never signs in, so it asks nothing. With a sign-in there
+// is no test: servers count connections without one, and may block the user.
 func testService(ctx context.Context, p sshconfig.Paths, s drive.Service) string {
-	in := "not signed in"
+	const in = "not signed in"
 	if cl, err := sshx.ConnectCached(ctx, s.Alias, sshx.ConnectOptions{}); err == nil {
 		cl.Close()
-		in = "signed in"
+		return "signed in"
 	}
 	h, _, err := sshconfig.Lookup(p, s.Alias)
 	if err != nil {
