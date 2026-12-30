@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	lastMounted *Mounted // by mountLocal
-	localOne    string   // the local folder of its service one
-	macMount    string   // the setting mountLocal uses
+	lastMounted *Mounted            // by mountLocal
+	localOne    string              // the local folder of its service one
+	macMount    string              // the setting mountLocal uses
+	wrapServer  func(string) cephFs // for TestSnapshotFolders
 )
 
 // mountLocal shows two temporary local folders as the services one and two,
@@ -50,7 +51,9 @@ func mountRule(t *testing.T, r *homeRule) string {
 	if letter == "" {
 		t.Skip("no free drive letter")
 	}
-	localOne = t.TempDir()
+	if wrapServer == nil {
+		localOne = t.TempDir()
+	}
 	f, err := combined(context.Background(), map[string]string{"one": localOne, "two": t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +61,11 @@ func mountRule(t *testing.T, r *homeRule) string {
 	g, err := NewGuard(nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if wrapServer != nil {
+		c := wrapServer(localOne)
+		c.Fs = f
+		f = c
 	}
 	w := g.wrap(f)
 	w.home = r

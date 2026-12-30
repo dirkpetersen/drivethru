@@ -357,7 +357,7 @@ func InitLog(path string) error {
 		return err
 	}
 	rlog.InitLogging()
-	h := quiet{rlog.Handler, &seen{}}
+	h := quiet{rlog.Handler}
 	rfs.SetLogger(h)
 	slog.SetDefault(slog.New(h))
 	return nil

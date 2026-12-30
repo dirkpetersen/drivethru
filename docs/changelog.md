@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.2.3
+
+**New**
+
+- [Snapshot folders](restore.md#open-the-snapshots-in-the-drive) that the server hides, such as Ceph's `.snap`, open on the drive when you type their name. You can look at old files there and copy them, but not change anything.
+- [Restore earlier version…](restore.md#get-a-file-back) can open a path that you paste. On Windows it is now one window with a folder tree, the files and their versions, and you can restore several files without starting again.
+
+**Changed**
+
+- The log no longer names folders that you may not open. File Explorer looks into every folder, so on shared storage these lines hid the real problems.
+
 ## v1.2.2
 
 **New**

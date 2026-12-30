@@ -39,6 +39,7 @@ jobs:
     runs-on: windows-latest
     env:
       CGO_ENABLED: "0" # cgofuse talks to WinFsp without cgo; with cgo it needs FUSE headers
+      DRIVETHRU_DIALOGS: "1" # opens the restore window
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

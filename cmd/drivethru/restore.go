@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -40,10 +41,40 @@ func (a *app) restoreFrom(s drive.Service) error {
 		return err
 	}
 	defer h.Close()
+	a.mu.Lock()
+	point := ""
+	if a.m != nil {
+		point = a.m.Point
+	}
+	a.mu.Unlock()
+	find := &finder{h: h, service: s, point: point}
+	if dialog.HasBrowse {
+		a.setStatus("")
+		w := &restoreWindow{finder: find}
+		w.may = func(dir string, e drive.HistoryEntry, v drive.Version) (bool, bool) {
+			beside, replace := a.mayRestore(s, path.Join(dir, e.Name), v)
+			return beside != "", replace
+		}
+		w.restore = func(dir string, e drive.HistoryEntry, v drive.Version, how string) (string, error) {
+			name := path.Join(dir, e.Name)
+			to := ""
+			switch beside, replace := a.mayRestore(s, name, v); {
+			case how == "copy" && beside != "":
+				to = beside
+			case how == "replace" && replace:
+				to = path.Join(s.Name, name)
+			case how != "download":
+				return "", errors.New("the file cannot be stored there now")
+			}
+			return a.restoreTo(h, v, e.Name, to)
+		}
+		return dialog.Browse(a.ctx, title+": restore an earlier version", s.Name, w.answer)
+	}
 	dir := ""
 	for {
 		a.setStatus("Looking for earlier versions…")
-		list, snapshots, err := h.Folder(dir)
+		d, err := find.folder(dir)
+		list, snapshots := d.list, d.snapshots
 		a.setStatus("")
 		if err != nil {
 			return err
@@ -51,7 +82,7 @@ func (a *app) restoreFrom(s drive.Service) error {
 		if dir == "" && snapshots == 0 && len(list) == 0 {
 			return errors.New("the server shows no snapshots for this folder. Ask your IT support whether there is a backup")
 		}
-		var items []string
+		items := []string{"[Go to a path…]"}
 		if dir != "" {
 			items = append(items, "[Up one folder]")
 		}
@@ -62,6 +93,20 @@ func (a *app) restoreFrom(s drive.Service) error {
 		if err != nil {
 			return err
 		}
+		if n == 0 {
+			to, err := a.askPath(find)
+			if err != nil {
+				return err
+			}
+			if to.entry.Name != "" {
+				if done, err := a.restoreVersion(h, s, path.Join(to.dir, to.entry.Name), to.entry); done || err != nil {
+					return err
+				}
+			}
+			dir = to.dir
+			continue
+		}
+		n--
 		if dir != "" {
 			if n == 0 {
 				if dir = path.Dir(dir); dir == "." {
@@ -75,6 +120,36 @@ func (a *app) restoreFrom(s drive.Service) error {
 			dir = path.Join(dir, e.Name)
 		} else if done, err := a.restoreVersion(h, s, path.Join(dir, e.Name), e); done || err != nil {
 			return err
+		}
+	}
+}
+
+// askPath asks for a path and returns its folder, and its entry when it is a
+// file. When the user cancels, it is the service's folder.
+func (a *app) askPath(f *finder) (restoreItem, error) {
+	const question = "Path of a file or folder, on the drive or on the server:"
+	prompt := question
+	for {
+		text, err := dialog.Ask(a.ctx, title+": restore an earlier version", prompt, "", false)
+		if canceled(err) && a.ctx.Err() == nil {
+			return restoreItem{}, nil
+		}
+		if err != nil {
+			return restoreItem{}, err
+		}
+		a.setStatus("Looking for earlier versions…")
+		dir, file, note, err := f.find(text)
+		a.setStatus("")
+		switch {
+		case err != nil:
+			prompt = "That did not work: " + err.Error() + "\n\n" + question
+		case file != nil:
+			return restoreItem{dir, *file}, nil
+		default:
+			if note != "" {
+				dialog.Info(a.ctx, title, note)
+			}
+			return restoreItem{dir: dir}, nil
 		}
 	}
 }
@@ -153,24 +228,18 @@ func (a *app) restoreVersion(h *drive.History, s drive.Service, name string, e d
 	}
 	v := e.Versions[n]
 
-	a.mu.Lock()
-	m := a.m
-	a.mu.Unlock()
-	onDrive := path.Join(s.Name, name)
-	beside := path.Join(path.Dir(onDrive), copyName(e.Name, v))
 	type place struct{ text, name string } // without a name: the Downloads folder
 	var places []place
-	if m != nil {
-		if m.MayStore(beside) && !m.Exists(beside) {
-			places = append(places, place{"Save it as a copy in the same folder: " + printable(path.Base(beside)), beside})
+	beside, replace := a.mayRestore(s, name, v)
+	if beside != "" {
+		places = append(places, place{"Save it as a copy in the same folder: " + printable(path.Base(beside)), beside})
+	}
+	if replace {
+		text := "Replace the current file"
+		if e.Deleted {
+			text = "Put it back under its old name"
 		}
-		if m.MayStore(onDrive) {
-			text := "Replace the current file"
-			if e.Deleted {
-				text = "Put it back under its old name"
-			}
-			places = append(places, place{text, onDrive})
-		}
+		places = append(places, place{text, path.Join(s.Name, name)})
 	}
 	places = append(places, place{"Save it in the Downloads folder of this computer", ""})
 	texts := make([]string, len(places))
@@ -184,38 +253,70 @@ func (a *app) restoreVersion(h *drive.History, s drive.Service, name string, e d
 	if err != nil {
 		return false, err
 	}
-	a.setStatus("Restoring " + printable(e.Name) + "…")
-	to := places[n].name
+	text, err := a.restoreTo(h, v, e.Name, places[n].name)
+	if err != nil {
+		return false, err
+	}
+	if places[n].name != "" {
+		dialog.Info(a.ctx, title, text)
+	}
+	return true, nil
+}
+
+// mayRestore says where on the drive the version v of the file name (below
+// the service's folder) can go: beside is the path of a copy, or "", and
+// replace whether it can take the place of the file.
+func (a *app) mayRestore(s drive.Service, name string, v drive.Version) (beside string, replace bool) {
+	a.mu.Lock()
+	m := a.m
+	a.mu.Unlock()
+	if m == nil {
+		return "", false
+	}
+	onDrive := path.Join(s.Name, name)
+	beside = path.Join(path.Dir(onDrive), copyName(path.Base(name), v))
+	if !m.MayStore(beside) || m.Exists(beside) {
+		beside = ""
+	}
+	return beside, m.MayStore(onDrive)
+}
+
+// restoreTo stores v, a version of the file called name, as to on the drive,
+// or in the Downloads folder when to is "". It returns what to tell the user.
+func (a *app) restoreTo(h *drive.History, v drive.Version, name, to string) (string, error) {
+	a.setStatus("Restoring " + printable(name) + "…")
+	defer a.setStatus("")
 	if to == "" {
-		file := freeName(downloads(), localName(copyName(e.Name, v)))
+		file := freeName(downloads(), localName(copyName(name, v)))
 		if err := h.Fetch(v, file); err != nil {
-			return false, err
+			return "", err
 		}
-		a.setStatus("")
 		reveal(file)
-		return true, nil
+		return "Saved: " + file, nil
+	}
+	a.mu.Lock()
+	m := a.m
+	a.mu.Unlock()
+	if m == nil {
+		return "", errors.New("the drive is not connected")
 	}
 	// First to this computer, so a lost connection cannot leave half a file.
 	tmp, err := os.MkdirTemp("", "drivethru-restore-")
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer os.RemoveAll(tmp)
 	file := filepath.Join(tmp, "file")
 	if err := h.Fetch(v, file); err != nil {
-		return false, err
+		return "", err
 	}
-	for _, f := range m.Editing() {
-		if f == to {
-			return false, errors.New("the file is open in a program. Close it first")
-		}
+	if slices.Contains(m.Editing(), to) {
+		return "", errors.New("the file is open in a program. Close it first")
 	}
 	if err := m.Store(file, to); err != nil {
-		return false, err
+		return "", err
 	}
-	a.setStatus("")
-	dialog.Info(a.ctx, title, "Restored: "+printable(to)+"\n\nIt goes to the server in a few seconds, when the icon is blue again.")
-	return true, nil
+	return "Restored: " + printable(to) + ". It goes to the server in a few seconds, when the icon is blue again.", nil
 }
 
 // localName makes name safe for a file on this computer.

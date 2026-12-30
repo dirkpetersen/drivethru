@@ -26,7 +26,7 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 - **Bastion hosts.** Reach servers that sit behind a jump host.
 - **Signs in once.** One authenticated SSH connection carries all file traffic, so you approve a Duo push once, not for every file.
 - **Reconnects on its own.** Laptop went to sleep, Wi-Fi dropped or VPN off? DriveThru keeps trying and signs in again, with your keys or with the password you typed before (kept in memory only).
-- **Earlier versions.** Get back an old or deleted file from the snapshots of your storage system (Ceph, NetApp, ZFS and others).
+- **Earlier versions.** Get back an old or deleted file from the snapshots of your storage system (Ceph, NetApp, ZFS and others): paste its path or browse the folders. Hidden snapshot folders such as `.snap` also open on the drive, read-only.
 - **Nothing left behind.** If you shut down while files are still being uploaded, you are asked whether you want to wait.
 - **Starts when you log in** (on by default, a checkbox in the menu), so your drive is waiting when you sign in.
 - **Office ready.** rclone's full VFS cache keeps the files you open on your disk, so Word, Excel and PowerPoint open, edit and save files like on a local drive.

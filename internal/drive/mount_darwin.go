@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -27,15 +28,33 @@ type macFS struct {
 	left *leftovers
 }
 
+func (f macFS) readOnly(names ...string) bool { return snapshotsOf(f.v).readOnly(f.v, names...) }
+
+func (f macFS) Lstat(name string) (os.FileInfo, error) {
+	snapshotsOf(f.v).findSnapshot(f.v, name)
+	return f.FS.Lstat(name)
+}
+
+func (f macFS) Stat(name string) (os.FileInfo, error) {
+	snapshotsOf(f.v).findSnapshot(f.v, name)
+	return f.FS.Stat(name)
+}
+
+func (f macFS) ReadDir(dir string) ([]os.FileInfo, error) {
+	snapshotsOf(f.v).findSnapshot(f.v, dir)
+	list, err := f.FS.ReadDir(dir)
+	return slices.DeleteFunc(list, func(i os.FileInfo) bool { return snapshotsOf(f.v).hidden(dir, i.Name()) }), err
+}
+
 func (f macFS) Create(name string) (billy.File, error) {
-	if !f.r.create(name) {
+	if f.readOnly(name) || !f.r.create(name) {
 		return nil, os.ErrPermission
 	}
 	return f.open(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, func() (billy.File, error) { return f.FS.Create(name) })
 }
 
 func (f macFS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
-	if flag&os.O_CREATE != 0 && !f.r.create(name) {
+	if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC) != 0 && f.readOnly(name) || flag&os.O_CREATE != 0 && !f.r.create(name) {
 		return nil, os.ErrPermission
 	}
 	return f.open(name, flag, func() (billy.File, error) { return f.FS.OpenFile(name, flag, perm) })
@@ -61,23 +80,24 @@ func (f macFS) open(name string, flags int, do func() (billy.File, error)) (bill
 }
 
 func (f macFS) MkdirAll(name string, perm os.FileMode) error {
-	if !f.r.create(name) {
+	if f.readOnly(name) || !f.r.create(name) {
 		return os.ErrPermission
 	}
 	return f.FS.MkdirAll(name, perm)
 }
 
 func (f macFS) Symlink(target, link string) error {
-	if !f.r.create(link) {
+	if f.readOnly(link) || !f.r.create(link) {
 		return os.ErrPermission
 	}
 	return f.FS.Symlink(target, link)
 }
 
 func (f macFS) Rename(from, to string) error {
-	if !f.r.rename(from, to) {
+	if f.readOnly(from, to) || !f.r.rename(from, to) {
 		return os.ErrPermission
 	}
+	snapshotsOf(f.v).forgetSnapshots(f.v, from)
 	err := renameFile(f.v, from, to, func() error { return f.FS.Rename(from, to) })
 	if err == nil {
 		f.left.renamed(from, to)
@@ -86,6 +106,10 @@ func (f macFS) Rename(from, to string) error {
 }
 
 func (f macFS) Remove(name string) error {
+	if f.readOnly(name) {
+		return os.ErrPermission
+	}
+	snapshotsOf(f.v).forgetSnapshots(f.v, name)
 	f.r.remove(name)
 	err := removeFile(f.v, name, func() error { return f.FS.Remove(name) })
 	if err == nil {
@@ -122,7 +146,47 @@ func (h macHandler) Mount(ctx context.Context, c net.Conn, req gonfs.MountReques
 	return s, h.wrap(f), a
 }
 
-func (h macHandler) Change(f billy.Filesystem) billy.Change { return h.Handler.Change(unwrap(f)) }
+func (h macHandler) Change(f billy.Filesystem) billy.Change {
+	c := h.Handler.Change(unwrap(f))
+	if m, ok := f.(macFS); ok && c != nil {
+		return macChange{c, m}
+	}
+	return c
+}
+
+// macChange changes nothing in snapshots.
+type macChange struct {
+	billy.Change
+	f macFS
+}
+
+func (c macChange) Chmod(name string, mode os.FileMode) error {
+	if c.f.readOnly(name) {
+		return os.ErrPermission
+	}
+	return c.Change.Chmod(name, mode)
+}
+
+func (c macChange) Lchown(name string, uid, gid int) error {
+	if c.f.readOnly(name) {
+		return os.ErrPermission
+	}
+	return c.Change.Lchown(name, uid, gid)
+}
+
+func (c macChange) Chown(name string, uid, gid int) error {
+	if c.f.readOnly(name) {
+		return os.ErrPermission
+	}
+	return c.Change.Chown(name, uid, gid)
+}
+
+func (c macChange) Chtimes(name string, atime, mtime time.Time) error {
+	if c.f.readOnly(name) {
+		return os.ErrPermission
+	}
+	return c.Change.Chtimes(name, atime, mtime)
+}
 
 func (h macHandler) FSStat(ctx context.Context, f billy.Filesystem, s *gonfs.FSStat) error {
 	return h.Handler.FSStat(ctx, unwrap(f), s)
