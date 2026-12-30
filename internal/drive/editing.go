@@ -91,6 +91,7 @@ func (m *Mounted) Editing() []string { return m.f.open.names() }
 const (
 	uploadWait = time.Minute     // for saved files to reach the server
 	closeWait  = 5 * time.Second // for programs to close files they wrote
+	pausedWait = 300 * time.Millisecond
 )
 
 // settle waits until saved files are on the server, at most uploadWait.
@@ -101,7 +102,16 @@ func (m *Mounted) settle() {
 	start := time.Now()
 	quiet := start // since when nothing waits for its upload
 	for time.Since(start) < uploadWait {
-		if u := uploads(m.mp.VFS, m.f); u != (Uploads{}) {
+		if m.f.g.UploadsPaused() {
+			// The files that wait stay in the cache until the next connect.
+			// Only what is on its way gets time to arrive whole, and a
+			// moment between the content and the rename to its name.
+			if m.f.underway.any() {
+				quiet = time.Now()
+			} else if time.Since(quiet) > pausedWait {
+				return
+			}
+		} else if u := uploads(m.mp.VFS, m.f); u != (Uploads{}) {
 			quiet = time.Now()
 		} else {
 			open, known := m.f.open.any()

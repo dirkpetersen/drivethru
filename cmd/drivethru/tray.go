@@ -286,7 +286,7 @@ func (a *app) applyStatus() {
 	on, held := a.m != nil, a.guard.Held() != nil
 	l := look{on: on}
 	u := a.uploads
-	l.color, l.text = state(on, held, a.problem || len(a.lost) > 0, u, a.left)
+	l.color, l.text = state(on, held, a.guard.UploadsPaused(), a.problem || len(a.lost) > 0, u, a.left)
 	gone := a.lostText()
 	a.mu.Unlock()
 	switch {
@@ -296,6 +296,8 @@ func (a *app) applyStatus() {
 		l.text = a.statusText
 	case gone != "" && !held:
 		l.text = gone
+	case on && l.text == pausedIdle:
+		l.text += ". Connected: " + a.label()
 	case on && l.text == "":
 		l.text = "Connected: " + a.label()
 	case l.text == "":
@@ -346,8 +348,9 @@ func tooltip(l look, u drive.Uploads) string {
 }
 
 // state picks the icon color, and the status text if there is something to
-// say about it. Problems come first, then uploads.
-func state(on, held, problem bool, u drive.Uploads, left int) (icon.Color, string) {
+// say about it. Problems come first, then uploads. paused means that the user
+// paused the uploads.
+func state(on, held, paused, problem bool, u drive.Uploads, left int) (icon.Color, string) {
 	files := func(n int) string {
 		if n == 1 {
 			return "1 file"
@@ -363,6 +366,8 @@ func state(on, held, problem bool, u drive.Uploads, left int) (icon.Color, strin
 		return icon.Red, "Not connected: there was a problem"
 	case problem:
 		return icon.Red, "" // the menu shows which service is not connected
+	case paused && (on || u.Active+u.Waiting > 0):
+		return pausedState(on, u)
 	case u.Active > 0:
 		return icon.Green, "Uploading " + files(u.Active+u.Waiting)
 	case u.Waiting > 0:
@@ -401,6 +406,8 @@ func (a *app) watchUploads() {
 		wait := u.Waiting + u.Active + u.Failing
 		if a.guard.Held() != nil {
 			wait = 0 // waiting does not help
+		} else if a.guard.UploadsPaused() {
+			wait = u.Active // the others go up at the next start
 		}
 		shutdown.Hold(wait)
 		a.menuMu.Lock()
@@ -445,6 +452,7 @@ func (a *app) buildMenu(always bool) {
 	a.mu.Lock()
 	services, on, connected := a.d.Services, map[string]bool{}, a.m != nil
 	macMount, macWorks := a.d.MacMount, a.m == nil || a.m.MacFUSE
+	limit := a.d.UploadLimit
 	if connected {
 		for _, s := range a.m.Services {
 			on[s.Name] = a.lost[s.Alias] == nil
@@ -452,9 +460,9 @@ func (a *app) buildMenu(always bool) {
 	}
 	newer := a.newer.Tag
 	a.mu.Unlock()
-	held := a.guard.Held() != nil
+	held, paused := a.guard.Held() != nil, a.guard.UploadsPaused()
 	macFUSE := drive.MacFUSEInstalled()
-	key := fmt.Sprint(connected, on, services, held, macFUSE, macMount, macWorks, newer)
+	key := fmt.Sprint(connected, on, services, held, macFUSE, macMount, macWorks, newer, paused, limit)
 	if a.menuStop != nil {
 		if !always && key == a.menuKey {
 			return
@@ -493,6 +501,11 @@ func (a *app) buildMenu(always bool) {
 	a.open = systray.AddMenuItem("Open drive", "Show the drive's files")
 	onClick(a.open, func() { a.openDrive("") })
 	onClick(systray.AddMenuItem("Waiting uploads…", "Show the saved files that are not on the server yet"), a.showUploads)
+	if paused {
+		onClick(systray.AddMenuItem("Resume uploads", "Upload the saved files that wait on this computer"), a.pauseUploads)
+	} else {
+		onClick(systray.AddMenuItem("Pause uploads", "Keep saved files on this computer for now, for example on a slow connection"), a.pauseUploads)
+	}
 
 	systray.AddSeparator()
 	for _, s := range services {
@@ -515,15 +528,14 @@ func (a *app) buildMenu(always bool) {
 	onClick(systray.AddMenuItem("Add Service…", "Add a folder on an SSH server to the drive"), a.addService)
 	systray.AddSeparator()
 
-	if runtime.GOOS == "windows" || drive.HasS3 {
-		adv := systray.AddMenuItem("Advanced Config…", "Settings that few users need")
-		if runtime.GOOS == "windows" {
-			onClick(adv.AddSubMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
-		}
-		if drive.HasS3 {
-			onClick(adv.AddSubMenuItem("Add S3 Service…", "Add a bucket on Amazon S3 or a local S3 service to the drive"), a.addS3)
-		}
+	adv := systray.AddMenuItem("Advanced Config…", "Settings that few users need")
+	if runtime.GOOS == "windows" {
+		onClick(adv.AddSubMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
 	}
+	if drive.HasS3 {
+		onClick(adv.AddSubMenuItem("Add S3 Service…", "Add a bucket on Amazon S3 or a local S3 service to the drive"), a.addS3)
+	}
+	onClick(adv.AddSubMenuItem(limitItem(limit), "Set the fastest speed for uploads, for example on a slow connection"), a.limitUploads)
 	if macFUSE {
 		text, use := "Use macFUSE", macMount == drive.MacFUSE || macMount == drive.MacFSKit
 		if macMount == drive.MacFSKit {
@@ -552,7 +564,7 @@ func (a *app) buildMenu(always bool) {
 	}
 	onClick(systray.AddMenuItem("About DriveThru…", "Version, credits and upgrade"), a.about)
 	onClick(systray.AddMenuItem("Quit DriveThru", "Disconnect and quit"), func() {
-		if !a.mayDisconnect() {
+		if !a.mayDisconnect() || !a.uploadFirst(true) {
 			return
 		}
 		a.disconnect()
@@ -566,7 +578,7 @@ func (a *app) toggleDrive() {
 	on := a.m != nil
 	a.mu.Unlock()
 	if on {
-		if a.mayDisconnect() {
+		if a.mayDisconnect() && a.uploadFirst(false) {
 			a.disconnect()
 		}
 		return

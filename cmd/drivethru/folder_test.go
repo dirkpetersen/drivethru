@@ -115,8 +115,11 @@ func TestQueueTexts(t *testing.T) {
 		"Held back":                          uploadState(bad, true),
 		"Uploading":                          uploadState(drive.Upload{Active: true}, false),
 		"Waiting":                            uploadState(drive.Upload{Next: time.Second}, false),
-		"All saved files are on the server.": queueNote(nil, false),
-		"2 saved files not on the server yet, 1 failed. A copy of each is safe on this computer, and DriveThru keeps trying.": queueNote([]drive.Upload{bad, {}}, false),
+		"All saved files are on the server.": queueNote(nil, false, false),
+		"Paused":                             uploadState(drive.Upload{Paused: true}, false),
+		"Uploads are paused. All saved files are on the server.": queueNote(nil, false, true),
+		"Uploads are paused. 2 saved files not on the server yet. A copy of each is safe on this computer. Choose \"Resume uploads\" in the menu to upload them.": queueNote([]drive.Upload{{Paused: true}, {Paused: true}}, false, true),
+		"2 saved files not on the server yet, 1 failed. A copy of each is safe on this computer, and DriveThru keeps trying.":                                     queueNote([]drive.Upload{bad, {}}, false, false),
 	} {
 		if got != want {
 			t.Errorf("%q, want %q", got, want)

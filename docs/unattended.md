@@ -21,6 +21,7 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | `--vfs-cache-max-size` | `auto`: half of the free disk space |
 | `--vfs-cache-max-age` | `24h` |
 | `--vfs-cache-min-free-space` | `2G` |
+| `--upload-limit` | `off`: no limit. Or the [fastest speed for uploads](#upload-speed), for example `2` for 2 MiB per second. |
 
 Run it once per service to set up several. A DriveThru that is already running picks up the change within seconds. Without `--ssh-server`, it only installs the new file and keeps the services.
 
@@ -39,6 +40,18 @@ drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-ma
 - `--vfs-cache-min-free-space` is the disk space that the cache leaves free.
 
 A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values are kept until you set them again; `auto` goes back to the default.
+
+### Upload speed
+
+`--upload-limit` sets the fastest speed for all uploads together, so that they leave room for other programs on a slow connection:
+
+```powershell
+drivethru-windows-amd64.exe --unattended --upload-limit 2
+```
+
+A number is in MiB per second (`2`, `0.5`); `500K` is 500 KiB per second. The lowest limit is `1K`. The value is kept until you set it again; `off` takes the limit away. Opening files is not slowed down. The user can change the limit in the menu, under **Advanced Config…**, **Limit upload speed…** There is no option to [pause uploads](using.md#pause-uploads): a pause is the user's, and it ends when DriveThru quits.
+
+This is DriveThru's own limit, not rclone's `--bwlimit`.
 
 ### Other rclone options
 

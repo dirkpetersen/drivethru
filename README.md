@@ -90,7 +90,7 @@ DriveThru looks for a new release on GitHub once a day, downloads it in the back
 
 To add another server or folder, choose **Add Service…** in the menu. It appears next to the others on the same drive. Services on the same server with the same user name share one sign-in.
 
-Click the tray icon for **Open drive**, **Waiting uploads…**, **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Advanced Config…** (on Windows with **Change drive letter…**), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
+Click the tray icon for **Open drive**, **Waiting uploads…**, **Pause uploads** (saved files wait on your computer until **Resume uploads**, for example on a hotel or phone connection), **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Advanced Config…** (with **Limit upload speed…**, and on Windows **Change drive letter…**), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
 
 The color of the icon shows what happens with your files; the first line of the menu says it in words:
 
@@ -124,6 +124,7 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | `--vfs-cache-max-size` | `auto`: half of the free disk space. Or a size such as `20G`. |
 | `--vfs-cache-max-age` | `24h` |
 | `--vfs-cache-min-free-space` | `2G` |
+| `--upload-limit` | `off`: no limit. Or the fastest upload speed in MiB per second, such as `2` or `0.5`. |
 | `--no-mac-fuse` | off: on a Mac, macFUSE is used when it is installed. With this option DriveThru uses NFS. |
 
 It installs DriveThru, saves the service and starts the tray without showing any window. A DriveThru that is already running picks up the change within seconds. Run it as the user who will use the drive, not as SYSTEM. Signing in to the server can still ask for a password or a two-factor approval. For Jamf and Intune, see [Deploy on Macs](https://dirkpetersen.github.io/drivethru/deploy-macs/).

@@ -114,9 +114,9 @@ type Mounted struct {
 
 // Uploads counts the saved files that are not on the servers yet.
 type Uploads struct {
-	Waiting int // saved, and uploaded in a few seconds
+	Waiting int // saved, and uploaded in a few seconds; during a pause, when it ends
 	Active  int // uploading now
-	Failing int // the last try failed; rclone tries again
+	Failing int // the last try failed; rclone tries again. Never during a pause
 
 	// Only from Mounted.Uploads:
 	Percent int     // of all bytes since the queue was last empty
@@ -126,7 +126,7 @@ type Uploads struct {
 // Uploads returns the current state of the upload queue.
 func (m *Mounted) Uploads() Uploads {
 	queue := uploadQueue(m.mp.VFS, m.f)
-	u := countUploads(m.mp.VFS, queue)
+	u := counted(m.mp.VFS, m.f, queue)
 	var sent map[string]int64
 	if u.Active > 0 {
 		sent = sentBytes()
@@ -274,6 +274,7 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 			buckets[name] = buckets[name]
 		}
 	}
+	g.SetUploadLimit(d.UploadLimit)
 	w := g.wrapMixed(f, buckets)
 	w.servers = map[string]string{}
 	for _, s := range services {
@@ -407,7 +408,8 @@ const mountTries = 30
 // Unmount first waits up to a minute for saved files to reach the server
 // (see settle), then removes the drive. Uploads still
 // waiting after that stay in the cache and go up at the next connect. It
-// does not wait while the guard holds changes.
+// does not wait while the guard holds changes. While the user pauses the
+// uploads it waits only for those that are running.
 func (m *Mounted) Unmount() error {
 	if m.mp.VFS != nil && m.f.g.Held() == nil {
 		m.settle()

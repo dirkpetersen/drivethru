@@ -15,20 +15,32 @@ func TestState(t *testing.T) {
 		u                 up
 		left              int
 		want              icon.Color
+		paused            bool
+		text              string // "" for any
 	}{
-		"not connected":       {want: icon.Gray},
-		"connected":           {on: true, want: icon.Blue},
-		"just saved":          {on: true, u: up{Waiting: 2}, want: icon.Orange},
-		"uploading":           {on: true, u: up{Active: 1, Waiting: 3}, want: icon.Green},
-		"upload failed":       {on: true, u: up{Active: 1, Failing: 1}, want: icon.Red},
-		"service lost":        {on: true, problem: true, u: up{Active: 1}, want: icon.Red},
-		"connect failed":      {problem: true, want: icon.Red},
-		"ransomware warning":  {on: true, held: true, u: up{Active: 4}, want: icon.Red},
-		"closing, uploading":  {u: up{Active: 1}, want: icon.Green},
-		"closed, not all up":  {left: 2, want: icon.Orange},
-		"connected, all done": {on: true, left: 0, want: icon.Blue},
+		"paused":                  {on: true, paused: true, want: icon.Blue, text: "Uploads paused"},
+		"paused, 1 waits":         {on: true, paused: true, u: up{Waiting: 1}, want: icon.Orange, text: "Uploads paused: 1 file waits"},
+		"paused, 3 wait":          {on: true, paused: true, u: up{Waiting: 3}, want: icon.Orange, text: "Uploads paused: 3 files wait"},
+		"paused, one finishes":    {on: true, paused: true, u: up{Active: 1, Waiting: 2}, want: icon.Green, text: "Uploads paused: finishing 1 file, 2 files wait"},
+		"paused, last finishes":   {on: true, paused: true, u: up{Active: 2}, want: icon.Green, text: "Uploads paused: finishing 2 files"},
+		"paused, service lost":    {on: true, paused: true, problem: true, u: up{Waiting: 2}, want: icon.Red},
+		"paused, ransomware":      {on: true, paused: true, held: true, u: up{Waiting: 2}, want: icon.Red, text: "Changes stopped: files look encrypted"},
+		"paused, closing":         {paused: true, u: up{Active: 1}, want: icon.Green},
+		"paused, closed, waiting": {paused: true, left: 2, want: icon.Orange, text: "Not connected, not uploaded yet: 2 files"},
+		"paused, not connected":   {paused: true, want: icon.Gray},
+		"not connected":           {want: icon.Gray},
+		"connected":               {on: true, want: icon.Blue},
+		"just saved":              {on: true, u: up{Waiting: 2}, want: icon.Orange},
+		"uploading":               {on: true, u: up{Active: 1, Waiting: 3}, want: icon.Green},
+		"upload failed":           {on: true, u: up{Active: 1, Failing: 1}, want: icon.Red},
+		"service lost":            {on: true, problem: true, u: up{Active: 1}, want: icon.Red},
+		"connect failed":          {problem: true, want: icon.Red},
+		"ransomware warning":      {on: true, held: true, u: up{Active: 4}, want: icon.Red},
+		"closing, uploading":      {u: up{Active: 1}, want: icon.Green},
+		"closed, not all up":      {left: 2, want: icon.Orange},
+		"connected, all done":     {on: true, left: 0, want: icon.Blue},
 	} {
-		if got, text := state(tc.on, tc.held, tc.problem, tc.u, tc.left); got != tc.want {
+		if got, text := state(tc.on, tc.held, tc.paused, tc.problem, tc.u, tc.left); got != tc.want || tc.text != "" && text != tc.text {
 			t.Errorf("%s: %v %q", name, got, text)
 		}
 	}

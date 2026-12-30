@@ -32,6 +32,9 @@ type Drive struct {
 	// profiles start with, and the only servers to use (none: any).
 	S3Endpoint string   `json:"s3_endpoint,omitempty"`
 	S3Allow    []string `json:"s3_allow,omitempty"`
+	// UploadLimit is the fastest that uploads go, in bytes per second; 0 means
+	// no limit. See ParseSpeed.
+	UploadLimit int64 `json:"upload_limit,omitempty"`
 }
 
 // Service is one folder on an SSH server, shown as the folder Name of the drive.

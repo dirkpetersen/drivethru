@@ -27,15 +27,16 @@ import (
 
 // setup holds the command line options for a service.
 type setup struct {
-	args       []string // as given, for the installed copy
-	unattended bool
-	service    drive.Service
-	letter     string
-	macMount   string // drive.MacNFS, drive.MacFUSE or "" when not given
-	cache      drive.CacheLimits
-	cacheDir   string  // "" when not given
-	s3Endpoint *string // nil when not given
-	s3Allow    *[]string
+	args        []string // as given, for the installed copy
+	unattended  bool
+	service     drive.Service
+	letter      string
+	macMount    string // drive.MacNFS, drive.MacFUSE or "" when not given
+	cache       drive.CacheLimits
+	cacheDir    string  // "" when not given
+	s3Endpoint  *string // nil when not given
+	s3Allow     *[]string
+	uploadLimit *int64 // bytes per second; nil when not given
 }
 
 // parseSetup reads the options. Without --unattended they are the values the
@@ -59,6 +60,11 @@ func parseSetup(args []string, stderr io.Writer) (setup, error) {
 	fs.StringVar(&o.cache.MaxAge, "vfs-cache-max-age", "", "`time` after which files not used are removed from the cache, for example 12h or 7d (default: 24h)")
 	fs.StringVar(&o.cache.MinFree, "vfs-cache-min-free-space", "", "free disk space the cache leaves, a `size` such as 5G (default: 2G)")
 	fs.StringVar(&o.cacheDir, "cache-dir", "", "`folder` on this computer for the cache, or auto for the normal one")
+	fs.Func("upload-limit", "fastest upload `speed` in MiB per second, for example 2 or 0.5, or off for no limit (default: no limit)", func(v string) error {
+		n, err := drive.ParseSpeed(v)
+		o.uploadLimit = &n
+		return err
+	})
 	noMacFUSE := fs.Bool("no-mac-fuse", false, "on a Mac, do not use macFUSE when it is installed")
 	if drive.HasS3 {
 		fs.Func("s3-endpoint", "`address` of your organization's S3 service, offered when a user sets up S3 keys", func(v string) (err error) {
@@ -148,6 +154,9 @@ func (o setup) options(d *drive.Drive) {
 		d.MacMount = o.macMount
 	}
 	d.Cache.Update(o.cache)
+	if o.uploadLimit != nil {
+		d.UploadLimit = *o.uploadLimit
+	}
 	if o.s3Endpoint != nil {
 		d.S3Endpoint = *o.s3Endpoint
 	}
