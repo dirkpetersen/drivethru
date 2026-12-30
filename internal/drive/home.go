@@ -33,7 +33,7 @@ const goneTime = 10 * time.Minute
 
 // temporary matches the files (and, on macOS, folders) that programs make
 // while they save, or next to an open file.
-var temporary = regexp.MustCompile(`(?i)^(~\$.*|.*\.tmp|[0-9a-f]{8}|\.~lock\..*#|.*~|\..*\.sw[a-z]|4913|\.goutputstream-.*|\._.*|\.DS_Store|\.TemporaryItems|.*\.sb-[0-9a-z-]+|\.fuse_hidden.*|\.#.*|#.*#)$`)
+var temporary = regexp.MustCompile(`(?i)^(~\$.*|.*\.tmp|[0-9a-f]{8}|\.~lock\..*#|.*~|\..*\.sw[a-z]|4913|\.goutputstream-.*|\._.*|\.DS_Store|\.TemporaryItems|.*\.sb-[0-9a-z-]+|\.fuse_hidden.*|\.nfs\..*|\.#.*|#.*#)$`)
 
 // silent matches what the system itself tries to write.
 var silent = regexp.MustCompile(`(?i)^(desktop\.ini|thumbs\.db|autorun\.inf|\.Trash.*|\.Spotlight-.*|\.fseventsd|\.metadata_never_index.*|\.hidden)$`)
