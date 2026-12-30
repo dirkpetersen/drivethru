@@ -24,6 +24,13 @@ func TestExplorerMovesBetweenServers(t *testing.T) {
 		t.Errorf("rename to another server: %v", err)
 	}
 	holds(t, "file", one, "a.txt")
+	// Another case is the same service.
+	if err := os.Rename(filepath.Join(one, "a.txt"), filepath.Join(root, "ONE", "b.txt")); err != nil {
+		t.Error(err)
+	}
+	if err := os.Rename(filepath.Join(root, "ONE", "b.txt"), filepath.Join(one, "a.txt")); err != nil {
+		t.Error(err)
+	}
 	// Through the shell, as Explorer does it.
 	const script = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName Microsoft.VisualBasic
 $fs = [Microsoft.VisualBasic.FileIO.FileSystem]

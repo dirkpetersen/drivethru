@@ -273,8 +273,8 @@ func within(p, home string) bool {
 // newHomeRule makes the rule for a drive with these services.
 func newHomeRule(homes map[string]*serverHome, refused func(string)) *homeRule {
 	return &homeRule{refused: refused, inHome: func(dir string) bool {
-		service, sub, _ := strings.Cut(dir, "/")
-		h := homes[service]
+		_, sub, _ := strings.Cut(dir, "/")
+		h := homes[serviceIn(homes, dir)]
 		return h != nil && h.contains(sub)
 	}}
 }

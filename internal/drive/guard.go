@@ -189,9 +189,22 @@ func (f *guardedFs) apart(from, to string) bool {
 	if f == nil {
 		return false
 	}
-	a, _, _ := strings.Cut(cleanName(from), "/")
-	b, _, _ := strings.Cut(cleanName(to), "/")
+	a, b := serviceIn(f.servers, from), serviceIn(f.servers, to)
 	return a != b && f.servers[a] != f.servers[b]
+}
+
+// serviceIn returns the key of m that is the service of name, a path on the
+// drive. Windows also asks for names in another case.
+func serviceIn[T any](m map[string]T, name string) string {
+	first, _, _ := strings.Cut(cleanName(name), "/")
+	if _, ok := m[first]; !ok {
+		for k := range m {
+			if strings.EqualFold(k, first) {
+				return k
+			}
+		}
+	}
+	return first
 }
 
 func (g *Guard) wrap(f rfs.Fs) *guardedFs {
