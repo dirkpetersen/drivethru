@@ -180,8 +180,7 @@ func TestSnapshotChild(t *testing.T) {
 	}
 }
 
-// openWrite writes to a file that exists. NFS clients open it without asking the
-// server, so there only the write or the close fails.
+// openWrite writes to a file that exists. Any step may refuse it.
 func openWrite(name string, flags int) error {
 	f, err := os.OpenFile(name, flags, 0)
 	if err != nil {

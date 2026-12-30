@@ -1,5 +1,13 @@
 # Release notes
 
+## Next version
+
+**Fixed**
+
+- When DriveThru connected again while the last connection was still cleaning up, the drive could come back without its cache. Programs could then not save as usual, and saved files that waited for their upload stayed on the computer. DriveThru now waits until the cache works, and says so when it does not.
+- On a Mac, connecting could fail with *helper login: ... socket is not connected* when the process that holds your sign-in was just ending. DriveThru now starts a new one.
+- On a Mac, a program that opens a file in a [snapshot](restore.md#open-the-snapshots-in-the-drive) for writing is now refused at once, not only when it saves.
+
 ## v1.2.3
 
 **New**
