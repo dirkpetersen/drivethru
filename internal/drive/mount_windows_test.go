@@ -404,3 +404,19 @@ func TestStore(t *testing.T) {
 		}
 	}
 }
+
+// TestColonInName: Ceph has colons in the names of its snapshots. Windows
+// shows them as another character, which toWindows in cmd/drivethru knows.
+func TestColonInName(t *testing.T) {
+	root := mountLocal(t)
+	v := lastMounted.mp.VFS
+	if err := v.MkdirAll("one/daily 00:00:08", 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.WriteFile("one/daily 00:00:08/what?.txt", []byte("x"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(root + "one\\daily 00\uf03a00\uf03a08\\what\uf03f.txt"); err != nil || string(b) != "x" {
+		t.Errorf("%q, %v", b, err)
+	}
+}

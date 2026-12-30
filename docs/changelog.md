@@ -2,8 +2,21 @@
 
 ## Next version
 
+**New**
+
+- **File Explorer:** right-click a file or folder on the drive to [restore an earlier version](restore.md#get-a-file-back). On Windows 11 the entry is under *Show more options*.
+- **[Restore a whole folder](restore.md#get-a-whole-folder-back)** from a snapshot: as a new folder, only the files that are missing, or into Downloads. It never replaces a file.
+- **Look before you restore:** open an earlier version as a read-only copy, or open a snapshot in File Explorer from the same window.
+- **[Waiting uploads…](using.md#files-that-wait-for-their-upload)** in the menu shows which files are not on the server yet, why an upload failed, and can try again at once.
+- **[Clear cache…](cache.md#clear-the-cache)** in the menu removes the copies on this computer that are also on the server.
+
+**Changed**
+
+- The window of [Restore earlier version…](restore.md#get-a-file-back) on Windows shows all files of a folder, not only those with an earlier version, and says how many snapshots have the folder. It lists only the snapshots in which a file is different.
+
 **Fixed**
 
+- On Windows, choosing **Restore earlier version…** again while its window was behind others seemed to do nothing. Now the window comes to the front.
 - When DriveThru connected again while the last connection was still cleaning up, the drive could come back without its cache. Programs could then not save as usual, and saved files that waited for their upload stayed on the computer. DriveThru now waits until the cache works, and says so when it does not.
 - On a Mac, connecting could fail with *helper login: ... socket is not connected* when the process that holds your sign-in was just ending. DriveThru now starts a new one.
 - On a Mac, a program that opens a file in a [snapshot](restore.md#open-the-snapshots-in-the-drive) for writing is now refused at once, not only when it saves.

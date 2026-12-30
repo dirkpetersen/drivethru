@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path"
@@ -17,7 +18,7 @@ import (
 
 // historian is what the restore dialogs need of a drive.History.
 type historian interface {
-	Folder(dir string) ([]drive.HistoryEntry, int, error)
+	Folder(dir string) ([]drive.HistoryEntry, []drive.Snapshot, error)
 	Base() string
 }
 
@@ -33,7 +34,62 @@ type finder struct {
 
 type folder struct {
 	list      []drive.HistoryEntry
-	snapshots int
+	snapshots []drive.Snapshot
+}
+
+func countOf(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+// about says what the snapshots of the folder have.
+func (d folder) about() string {
+	files, old := 0, 0
+	for _, e := range d.list {
+		if !e.Dir {
+			files++
+		}
+		if len(e.Versions) > 0 {
+			old++
+		}
+	}
+	n := len(d.snapshots)
+	switch {
+	case n == 0:
+		return "The server shows no snapshots for this folder."
+	case files == 0:
+		return "This folder is in " + countOf(n, "snapshot") + ". There are no files directly in it."
+	case old == 0:
+		return "This folder is in " + countOf(n, "snapshot") + ". No file directly in it has an earlier version."
+	}
+	return "This folder is in " + countOf(n, "snapshot") + ". Files with earlier versions come first."
+}
+
+// different are the snapshots with an earlier version of a file in the folder.
+// Of several with the same version it is the newest (owner: show only these).
+func (d folder) different() []drive.Snapshot {
+	var l []drive.Snapshot
+	for _, s := range d.snapshots {
+		if slices.ContainsFunc(d.list, func(e drive.HistoryEntry) bool {
+			return slices.ContainsFunc(e.Versions, func(v drive.Version) bool { return v.Snapshot == s.Name })
+		}) {
+			l = append(l, s)
+		}
+	}
+	return l
+}
+
+// unchanged says why the file e has no earlier version.
+func unchanged(e drive.HistoryEntry, snapshots int) string {
+	switch {
+	case snapshots == 0:
+		return "The server shows no snapshots for this folder."
+	case e.Same == 0:
+		return printable(e.Name) + " is not in a snapshot yet."
+	}
+	return printable(e.Name) + " has not changed: it is the same in " + countOf(e.Same, "snapshot") + "."
 }
 
 func (f *finder) folder(dir string) (folder, error) {
@@ -113,18 +169,9 @@ func (f *finder) relative(text string) (string, error) {
 	p := strings.Trim(strings.TrimSpace(text), `"'`)
 	windows := runtime.GOOS == "windows"
 	if windows {
-		p = strings.ReplaceAll(p, `\`, "/")
+		p = fromWindows(strings.ReplaceAll(p, `\`, "/"))
 	}
-	below := func(root string) (string, bool) {
-		if root = strings.TrimRight(strings.ReplaceAll(root, `\`, "/"), "/"); root == "" || len(p) < len(root) {
-			return "", false
-		}
-		if p[:len(root)] != root && !(windows && strings.EqualFold(p[:len(root)], root)) {
-			return "", false
-		}
-		rest := p[len(root):]
-		return rest, rest == "" || rest[0] == '/'
-	}
+	below := func(root string) (string, bool) { return belowRoot(root, p) }
 	roots := []string{f.point}
 	if windows {
 		roots = append(roots, drive.UNC)
@@ -163,6 +210,22 @@ func (f *finder) relative(text string) (string, error) {
 	return withoutSnapshot(p), nil
 }
 
+// belowRoot returns what follows root in the path p.
+func belowRoot(root, p string) (rest string, ok bool) {
+	windows := runtime.GOOS == "windows"
+	if windows {
+		root, p = strings.ReplaceAll(root, `\`, "/"), strings.ReplaceAll(p, `\`, "/")
+	}
+	if root = strings.TrimRight(root, "/"); root == "" || len(p) < len(root) {
+		return "", false
+	}
+	if p[:len(root)] != root && !(windows && strings.EqualFold(p[:len(root)], root)) {
+		return "", false
+	}
+	rest = p[len(root):]
+	return rest, rest == "" || rest[0] == '/'
+}
+
 // withoutSnapshot cleans a path and takes the snapshot out of it:
 // a/.snap/daily-1/b.txt is a/b.txt.
 func withoutSnapshot(p string) string {
@@ -193,7 +256,80 @@ type restoreWindow struct {
 	dirs    []string
 	files   []restoreItem
 	may     func(dir string, e drive.HistoryEntry, v drive.Version) (beside, replace bool)
-	restore func(dir string, e drive.HistoryEntry, v drive.Version, how string) (string, error)
+	restore func(ctx context.Context, dir string, e drive.HistoryEntry, v drive.Version, how string) (string, error)
+	open    func(c drive.Snapshot) (string, error)
+	ways    func(dir string) []string
+	count   func(ctx context.Context, dir string, c drive.Snapshot, how string) (string, error) // for a folder; then
+	whole   func(ctx context.Context) (string, error)                                           // restores it
+
+	snaps []restoreSnap
+}
+
+type restoreSnap struct {
+	dir string
+	drive.Snapshot
+}
+
+func (w *restoreWindow) snapID(dir string, c drive.Snapshot) string {
+	i := slices.IndexFunc(w.snaps, func(s restoreSnap) bool { return s.dir == dir && s.Name == c.Name })
+	if i < 0 {
+		i = len(w.snaps)
+		w.snaps = append(w.snaps, restoreSnap{dir, c})
+	}
+	return strconv.Itoa(i)
+}
+
+func (w *restoreWindow) snap(id string) (restoreSnap, error) {
+	i, err := strconv.Atoi(id)
+	if err != nil || i < 0 || i >= len(w.snaps) {
+		return restoreSnap{}, errors.New("unknown snapshot")
+	}
+	return w.snaps[i], nil
+}
+
+// showSnaps lists all snapshots of a folder, to restore it from one.
+func (w *restoreWindow) showSnaps(id string) ([][]string, error) {
+	i, err := strconv.Atoi(id)
+	if err != nil || i < 0 || i >= len(w.dirs) {
+		return nil, errors.New("unknown folder")
+	}
+	dir := w.dirs[i]
+	d, err := w.folder(dir)
+	if err != nil {
+		return nil, err
+	}
+	r := [][]string{{"snaps"}, {"Restore the folder " + printable(path.Join(w.service.Name, dir)) + " with all that is in it. No file is replaced. From which snapshot?"}, w.ways(dir)}
+	for _, c := range d.snapshots {
+		r = append(r, []string{w.snapID(dir, c), printable(c.Name)})
+	}
+	return r, nil
+}
+
+func (w *restoreWindow) countTree(ctx context.Context, arg string) ([][]string, error) {
+	id, how, _ := strings.Cut(arg, " ")
+	c, err := w.snap(id)
+	if err != nil {
+		return nil, err
+	}
+	t, err := w.count(ctx, c.dir, c.Snapshot, how)
+	return [][]string{{"tree"}, {printable(t)}}, err
+}
+
+func (w *restoreWindow) restoreWhole(ctx context.Context) ([][]string, error) {
+	t, err := w.whole(ctx)
+	w.mu.Lock()
+	clear(w.known) // files are there now that were not
+	w.mu.Unlock()
+	return [][]string{{"done"}, {printable(t)}}, err
+}
+
+func (w *restoreWindow) openSnap(id string) ([][]string, error) {
+	c, err := w.snap(id)
+	if err != nil {
+		return nil, err
+	}
+	t, err := w.open(c.Snapshot)
+	return [][]string{{"done"}, {printable(t)}}, err
 }
 
 type restoreItem struct {
@@ -220,7 +356,7 @@ func (w *restoreWindow) fileID(dir string, e drive.HistoryEntry) string {
 	return strconv.Itoa(i)
 }
 
-func (w *restoreWindow) answer(request string) string {
+func (w *restoreWindow) answer(ctx context.Context, request string) string {
 	if len(w.dirs) == 0 {
 		w.dirs = []string{""}
 	}
@@ -235,11 +371,22 @@ func (w *restoreWindow) answer(request string) string {
 	case "file":
 		r, err = w.showFile(arg)
 	case "restore":
-		r, err = w.restoreItem(arg)
+		r, err = w.restoreItem(ctx, arg)
+	case "opensnap":
+		r, err = w.openSnap(arg)
+	case "snaps":
+		r, err = w.showSnaps(arg)
+	case "tree":
+		r, err = w.countTree(ctx, arg)
+	case "restoretree":
+		r, err = w.restoreWhole(ctx)
 	default:
 		err = errors.New("unknown request")
 	}
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			err = errors.New("stopped")
+		}
 		t := printable(err.Error())
 		if t != "" {
 			t = strings.ToUpper(t[:1]) + t[1:]
@@ -260,11 +407,17 @@ func (w *restoreWindow) showFolder(id string) ([][]string, error) {
 		return nil, err
 	}
 	r := [][]string{{"folder"}, {""}}
-	files := 0
 	for _, e := range d.list {
 		state := ""
-		if e.Deleted {
+		switch {
+		case e.Deleted:
 			state = "deleted"
+		case len(e.Versions) > 0:
+			state = "changed"
+		case e.Same > 0:
+			state = "unchanged"
+		case len(d.snapshots) > 0:
+			state = "new"
 		}
 		if e.Dir {
 			t := printable(e.Name)
@@ -274,17 +427,16 @@ func (w *restoreWindow) showFolder(id string) ([][]string, error) {
 			r = append(r, []string{"D", w.dirID(path.Join(dir, e.Name)), t})
 			continue
 		}
-		files++
 		r = append(r, []string{"F", w.fileID(dir, e), printable(e.Name), strconv.Itoa(len(e.Versions)), state})
 	}
-	switch {
-	case d.snapshots == 0:
-		r[1][0] = "The server shows no snapshots for this folder."
-	case files == 0:
-		r[1][0] = "No file in this folder has an earlier version."
-	default:
-		r[1][0] = "Choose a file, then one of its earlier versions."
+	for _, s := range d.different() {
+		how := ""
+		if s.Path != "" {
+			how = "s"
+		}
+		r = append(r, []string{"S", w.snapID(dir, s), printable(s.Name), how})
 	}
+	r[1] = []string{d.about(), strconv.Itoa(len(d.snapshots))}
 	return r, nil
 }
 
@@ -322,8 +474,15 @@ func (w *restoreWindow) showFile(id string) ([][]string, error) {
 		return nil, err
 	}
 	r := [][]string{{"file"}, {printable(path.Join(w.service.Name, f.dir, f.entry.Name))}}
+	if len(f.entry.Versions) == 0 {
+		d, err := w.folder(f.dir)
+		if err != nil {
+			return nil, err
+		}
+		r[1][0] = unchanged(f.entry, len(d.snapshots))
+	}
 	for _, v := range f.entry.Versions {
-		how := "d"
+		how := "do"
 		beside, replace := w.may(f.dir, f.entry, v)
 		if beside {
 			how += "c"
@@ -338,7 +497,7 @@ func (w *restoreWindow) showFile(id string) ([][]string, error) {
 	return r, nil
 }
 
-func (w *restoreWindow) restoreItem(arg string) ([][]string, error) {
+func (w *restoreWindow) restoreItem(ctx context.Context, arg string) ([][]string, error) {
 	a := strings.Fields(arg)
 	if len(a) != 3 {
 		return nil, errors.New("unknown request")
@@ -351,10 +510,12 @@ func (w *restoreWindow) restoreItem(arg string) ([][]string, error) {
 	if err != nil || n < 0 || n >= len(f.entry.Versions) {
 		return nil, errors.New("unknown version")
 	}
-	t, err := w.restore(f.dir, f.entry, f.entry.Versions[n], a[2])
+	t, err := w.restore(ctx, f.dir, f.entry, f.entry.Versions[n], a[2])
 	if err != nil {
 		return nil, err
 	}
-	w.forget(f.dir)
+	if a[2] != "open" {
+		w.forget(f.dir)
+	}
 	return [][]string{{"done"}, {printable(t)}}, nil
 }

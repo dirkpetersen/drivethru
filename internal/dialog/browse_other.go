@@ -11,6 +11,10 @@ import (
 // can fill.
 const HasBrowse = false
 
-func browse(context.Context, string, string, func(string) string) error {
+func browse(context.Context, *Window, string, string, Answer) error {
 	return errors.ErrUnsupported
 }
+
+func uploads(context.Context, *Window, string, Answer) error { return errors.ErrUnsupported }
+
+func front(uint32) bool { return false }

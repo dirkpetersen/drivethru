@@ -17,6 +17,12 @@ The first line of the menu says the same in words, for example *Uploading 3 file
 !!! warning "Before you open a file on another computer"
     Wait for blue. Files that were not uploaded stay on your computer and are uploaded the next time DriveThru connects.
 
+## Files that wait for their upload
+
+**Waiting uploads…** in the menu lists the files that you saved and that are not on the server yet, with their size and state. If an upload failed, it shows why and when DriveThru tries again. **Upload now** tries at once. On Windows the list stays up to date; on a Mac and on Linux it shows the moment when you open it.
+
+A copy of each of these files is safe on your computer, also when you disconnect or restart.
+
 ## When you shut down too early
 
 If you shut down, restart or log off while files are still being uploaded, you are asked whether you want to wait:
@@ -35,11 +41,13 @@ If you wait, shut down again when the icon is blue. If you go on, no saved file 
 |---|---|
 | **Connect** / **Disconnect** | Shows or removes the drive. Disconnecting waits up to a minute for uploads, not for files that are only being read. |
 | **Open drive** | Opens the drive in the file manager. |
+| **Waiting uploads…** | Shows the saved files that are [not on the server yet](#files-that-wait-for-their-upload). |
 | *Your services* | Each has **Open**, [**Restore earlier version…**](restore.md), **Change…** and **Remove…**, and **Connect again** when it is not connected. |
 | **Add Service…** | Adds a folder on a server, step by step. |
 | **Change drive letter…** | Windows only. |
 | **Use macFUSE** | Only on a Mac with [macFUSE](how-it-works.md#macfuse). Off means NFS. |
 | **Start when I log in** | On by default. |
+| **Clear cache…** | Removes [the copies on this computer](cache.md#clear-the-cache) that are also on the server. |
 | **Report a problem…** | Makes a [report for your IT support](#report-a-problem). |
 | **Upgrade to …** | Only when there is a [new version](install.md#upgrade). |
 | **About DriveThru…** | Version, credits, and [upgrade](install.md#upgrade). |

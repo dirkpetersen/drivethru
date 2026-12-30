@@ -18,6 +18,10 @@ A file is removed from the cache when nobody used it for 24 hours, and earlier w
 
 An [unattended setup](unattended.md#cache) can set these three limits.
 
+### Clear the cache
+
+**Clear cache…** in the menu shows how much the cache uses and removes the copies, for example when your disk is full or before you hand over the computer. Files that are open, or not on the server yet, stay. Files on the server do not change; the next time you open one, it is downloaded again.
+
 ## Where things are
 
 | What | Windows | macOS | Linux |
@@ -28,7 +32,7 @@ An [unattended setup](unattended.md#cache) can set these three limits.
 | SSH entries | `%USERPROFILE%\.ssh\config.d\drivethru` | `~/.ssh/config.d/drivethru` | `~/.ssh/config.d/drivethru` |
 
 !!! warning "Do not delete the cache by hand"
-    It can hold saved files that are not on the server yet. Wait until the icon is blue.
+    It can hold saved files that are not on the server yet. Use [**Clear cache…**](#clear-the-cache) in the menu.
 
 ## Your home directory
 

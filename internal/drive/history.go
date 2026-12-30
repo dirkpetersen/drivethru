@@ -2,6 +2,7 @@ package drive
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -38,12 +39,13 @@ type Version struct {
 	path string
 }
 
-// HistoryEntry is a file with earlier versions, or a folder.
+// HistoryEntry is a file or a folder.
 type HistoryEntry struct {
 	Name     string
 	Dir      bool
 	Deleted  bool      // no longer there
 	Versions []Version // newest first; not the current one
+	Same     int       // number of snapshots with the current version
 }
 
 // OpenHistory reads the snapshots of the service folder root. cmd reaches the
@@ -70,11 +72,12 @@ func (h *History) Base() string { return h.base }
 // Close ends the connection.
 func (h *History) Close() { h.stop() }
 
-// Folder lists dir, relative to the service's folder: its folders, and the
-// files that have an earlier version, also those that were deleted.
-// snapshots is the number of snapshots that have this folder.
-func (h *History) Folder(dir string) (list []HistoryEntry, snapshots int, err error) {
+// Folder lists dir, relative to the service's folder: its folders, the files
+// that have an earlier version, also those that were deleted, and then the
+// other files. snapshots are those that have this folder, the newest first.
+func (h *History) Folder(dir string) (list []HistoryEntry, snapshots []Snapshot, err error) {
 	p := path.Join(h.base, dir)
+	asked := p
 	if _, err := h.client.Stat(p); err == nil {
 		if real, err := h.client.RealPath(p); err == nil {
 			p = real // snapshots are where the files really are
@@ -82,12 +85,14 @@ func (h *History) Folder(dir string) (list []HistoryEntry, snapshots int, err er
 	}
 	now, err := h.client.ReadDir(p)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	found := map[string]*HistoryEntry{}
 	current := map[string]fs.FileInfo{}
 	for _, i := range now {
-		if i.Mode()&fs.ModeSymlink != 0 {
+		link := i.Mode()&fs.ModeSymlink != 0
+		if link {
+			// The snapshots have only the link, so a linked file is not listed.
 			t, err := h.client.Stat(path.Join(p, i.Name()))
 			if err != nil {
 				continue
@@ -97,10 +102,19 @@ func (h *History) Folder(dir string) (list []HistoryEntry, snapshots int, err er
 		current[i.Name()] = i
 		if i.IsDir() {
 			found[i.Name()] = &HistoryEntry{Name: i.Name(), Dir: true}
+		} else if !link && i.Mode().IsRegular() {
+			found[i.Name()] = &HistoryEntry{Name: i.Name()}
 		}
 	}
 	snaps := h.snapshots(p)
 	for _, s := range snaps {
+		c := Snapshot{Name: s.name, dir: s.dir}
+		if rel, ok := strings.CutPrefix(s.dir, strings.TrimSuffix(p, "/")+"/"); ok {
+			c.Path = path.Join(dir, rel) // also when dir is a link
+		} else if rel, ok := strings.CutPrefix(s.dir, strings.TrimSuffix(h.base, "/")+"/"); ok && p == asked {
+			c.Path = rel
+		}
+		snapshots = append(snapshots, c)
 		for _, i := range s.files {
 			n := i.Name()
 			cur := current[n]
@@ -108,6 +122,9 @@ func (h *History) Folder(dir string) (list []HistoryEntry, snapshots int, err er
 				continue
 			}
 			if !i.IsDir() && cur != nil && cur.Size() == i.Size() && cur.ModTime().Equal(i.ModTime()) {
+				if e := found[n]; e != nil {
+					e.Same++
+				}
 				continue // the current version
 			}
 			e := found[n]
@@ -135,9 +152,15 @@ func (h *History) Folder(dir string) (list []HistoryEntry, snapshots int, err er
 			}
 			return 1
 		}
+		if old := len(a.Versions) > 0; !a.Dir && old != (len(b.Versions) > 0) {
+			if old {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name))
 	})
-	return list, len(snaps), nil
+	return list, snapshots, nil
 }
 
 // renamed is the target of a link under the name of the link.
@@ -192,7 +215,7 @@ func (h *History) snapshots(p string) []snapshot {
 			}
 			wg.Wait()
 			if len(list) > 0 {
-				slices.SortFunc(list, func(a, b snapshot) int { return cmp.Compare(b.name, a.name) })
+				slices.SortFunc(list, func(a, b snapshot) int { return newerSnapshot(a.name, b.name) })
 				return list
 			}
 		}
@@ -200,6 +223,13 @@ func (h *History) snapshots(p string) []snapshot {
 			return nil
 		}
 	}
+}
+
+// newerSnapshot sorts names of snapshots, the newest first: by what follows
+// the first digit, so _daily-2026-12-27 is newer than _weekly-2026-12-20.
+func newerSnapshot(a, b string) int {
+	date := func(s string) string { return s[max(0, strings.IndexAny(s, "0123456789")):] }
+	return cmp.Or(cmp.Compare(date(b), date(a)), cmp.Compare(b, a))
 }
 
 // isSnapper reports whether files are those of a folder that snapper keeps
@@ -211,8 +241,21 @@ func isSnapper(files []fs.FileInfo) bool {
 	return has("info.xml", false) && has("snapshot", true)
 }
 
+// whileOK reads from r until ctx ends.
+type whileOK struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (w whileOK) Read(p []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.r.Read(p)
+}
+
 // Fetch copies v to the new local file name.
-func (h *History) Fetch(v Version, name string) error {
+func (h *History) Fetch(ctx context.Context, v Version, name string) error {
 	in, err := h.client.Open(v.path)
 	if err != nil {
 		return err
@@ -222,7 +265,7 @@ func (h *History) Fetch(v Version, name string) error {
 	if err != nil {
 		return err
 	}
-	n, err := io.Copy(out, in)
+	n, err := io.Copy(out, whileOK{ctx, in})
 	if err == nil && n != v.Size {
 		err = fmt.Errorf("got %d of %d bytes", n, v.Size)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -18,19 +19,24 @@ const timeText = "2006-01-02 15:04"
 
 // restoreFile lets the user pick a file of the service s, one of its earlier
 // versions in the server's snapshots, and where to put it.
-func (a *app) restoreFile(s drive.Service) {
-	if !a.restoring.TryLock() {
-		return // already on screen
+//
+// at is a path to begin with, or "".
+func (a *app) restoreFile(s drive.Service, at string) {
+	win, done := a.window("restore " + s.Alias + " " + s.Name)
+	win.Show(at)
+	if done == nil {
+		win.Front() // already on screen, perhaps behind other windows
+		return
 	}
-	defer a.restoring.Unlock()
-	err := a.restoreFrom(s)
+	defer done()
+	err := a.restoreFrom(s, win, at)
 	a.setStatus("")
 	if err != nil && !canceled(err) {
 		dialog.Info(a.ctx, title, "Restoring from "+s.Name+" did not work: "+err.Error())
 	}
 }
 
-func (a *app) restoreFrom(s drive.Service) error {
+func (a *app) restoreFrom(s drive.Service, win *dialog.Window, at string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -55,7 +61,25 @@ func (a *app) restoreFrom(s drive.Service) error {
 			beside, replace := a.mayRestore(s, path.Join(dir, e.Name), v)
 			return beside != "", replace
 		}
-		w.restore = func(dir string, e drive.HistoryEntry, v drive.Version, how string) (string, error) {
+		w.open = func(c drive.Snapshot) (string, error) { return a.openSnapshot(s, c) }
+		w.ways = func(dir string) []string { return a.folderWays(s, dir) }
+		w.count = func(ctx context.Context, dir string, c drive.Snapshot, how string) (string, error) {
+			w.whole = func(context.Context) (string, error) { return "", errors.New("unknown request") }
+			p, to, err := a.folderPlace(s, dir, c.Name, how)
+			if err != nil {
+				return "", err
+			}
+			t, err := h.Tree(ctx, c)
+			if err != nil {
+				return "", err
+			}
+			w.whole = func(ctx context.Context) (string, error) { return a.restoreTree(ctx, h, t, p, to, how, win.Progress) }
+			return treeText(t, c.Name, to, how), nil
+		}
+		w.restore = func(ctx context.Context, dir string, e drive.HistoryEntry, v drive.Version, how string) (string, error) {
+			if how == "open" {
+				return a.look(ctx, h, v, e.Name)
+			}
 			name := path.Join(dir, e.Name)
 			to := ""
 			switch beside, replace := a.mayRestore(s, name, v); {
@@ -66,30 +90,46 @@ func (a *app) restoreFrom(s drive.Service) error {
 			case how != "download":
 				return "", errors.New("the file cannot be stored there now")
 			}
-			return a.restoreTo(h, v, e.Name, to)
+			return a.restoreTo(ctx, h, v, e.Name, to)
 		}
-		return dialog.Browse(a.ctx, title+": restore an earlier version", s.Name, w.answer)
+		return dialog.Browse(a.ctx, win, title+": restore an earlier version", s.Name, w.answer)
 	}
 	dir := ""
-	for {
+	if at != "" {
 		a.setStatus("Looking for earlier versions…")
-		d, err := find.folder(dir)
-		list, snapshots := d.list, d.snapshots
+		d, file, note, err := find.find(at)
 		a.setStatus("")
 		if err != nil {
 			return err
 		}
-		if dir == "" && snapshots == 0 && len(list) == 0 {
+		if dir = d; file != nil && len(file.Versions) > 0 {
+			if done, err := a.restoreVersion(h, s, path.Join(dir, file.Name), *file); done || err != nil {
+				return err
+			}
+		} else if note != "" {
+			dialog.Info(a.ctx, title, note)
+		}
+	}
+	for {
+		a.setStatus("Looking for earlier versions…")
+		d, err := find.folder(dir)
+		// Only files with an earlier version: this list has no room for more.
+		list := slices.DeleteFunc(slices.Clone(d.list), func(e drive.HistoryEntry) bool { return !e.Dir && len(e.Versions) == 0 })
+		a.setStatus("")
+		if err != nil {
+			return err
+		}
+		if dir == "" && len(d.snapshots) == 0 && len(list) == 0 {
 			return errors.New("the server shows no snapshots for this folder. Ask your IT support whether there is a backup")
 		}
 		items := []string{"[Go to a path…]"}
 		if dir != "" {
-			items = append(items, "[Up one folder]")
+			items = append(items, "[Up one folder]", "[Restore this whole folder…]")
 		}
 		for _, e := range list {
 			items = append(items, entryText(e))
 		}
-		n, err := dialog.Choose(a.ctx, title+": restore an earlier version", restoreText(path.Join(s.Name, dir), snapshots), items)
+		n, err := dialog.Choose(a.ctx, title+": restore an earlier version", restoreText(path.Join(s.Name, dir), len(d.snapshots)), items)
 		if err != nil {
 			return err
 		}
@@ -114,7 +154,15 @@ func (a *app) restoreFrom(s drive.Service) error {
 				}
 				continue
 			}
-			n--
+			if n == 1 {
+				if len(d.snapshots) == 0 {
+					dialog.Info(a.ctx, title, "The server shows no snapshots for this folder.")
+				} else if done, err := a.restoreFolder(h, s, dir, d.snapshots); done || err != nil {
+					return err
+				}
+				continue
+			}
+			n -= 2
 		}
 		if e := list[n]; e.Dir {
 			dir = path.Join(dir, e.Name)
@@ -143,6 +191,13 @@ func (a *app) askPath(f *finder) (restoreItem, error) {
 		switch {
 		case err != nil:
 			prompt = "That did not work: " + err.Error() + "\n\n" + question
+		case file != nil && len(file.Versions) == 0:
+			d, err := f.folder(dir)
+			if err != nil {
+				return restoreItem{}, err
+			}
+			dialog.Info(a.ctx, title, unchanged(*file, len(d.snapshots)))
+			return restoreItem{dir: dir}, nil
 		case file != nil:
 			return restoreItem{dir, *file}, nil
 		default:
@@ -158,7 +213,7 @@ func restoreText(folder string, snapshots int) string {
 	if snapshots == 0 {
 		return "Folder " + printable(folder) + "\n\nThe server shows no snapshots here. Choose a folder:"
 	}
-	return "Folder " + printable(folder) + "\n\nChoose a file to see its earlier versions, or a folder to open it. Only files that have an earlier version are listed:"
+	return "Folder " + printable(folder) + "\n\nChoose a file to see its earlier versions, or a folder to open it. This folder is in " + countOf(snapshots, "snapshot") + "; files that are the same in all of them are not listed:"
 }
 
 // printable keeps names from the server from breaking a list.
@@ -229,6 +284,7 @@ func (a *app) restoreVersion(h *drive.History, s drive.Service, name string, e d
 	v := e.Versions[n]
 
 	type place struct{ text, name string } // without a name: the Downloads folder
+	const looking = "\x00"
 	var places []place
 	beside, replace := a.mayRestore(s, name, v)
 	if beside != "" {
@@ -241,7 +297,7 @@ func (a *app) restoreVersion(h *drive.History, s drive.Service, name string, e d
 		}
 		places = append(places, place{text, path.Join(s.Name, name)})
 	}
-	places = append(places, place{"Save it in the Downloads folder of this computer", ""})
+	places = append(places, place{"Save it in the Downloads folder of this computer", ""}, place{"Only look at it: open a read-only copy", looking})
 	texts := make([]string, len(places))
 	for i, p := range places {
 		texts[i] = p.text
@@ -253,7 +309,11 @@ func (a *app) restoreVersion(h *drive.History, s drive.Service, name string, e d
 	if err != nil {
 		return false, err
 	}
-	text, err := a.restoreTo(h, v, e.Name, places[n].name)
+	if places[n].name == looking {
+		_, err := a.look(a.ctx, h, v, e.Name)
+		return false, err
+	}
+	text, err := a.restoreTo(a.ctx, h, v, e.Name, places[n].name)
 	if err != nil {
 		return false, err
 	}
@@ -283,12 +343,12 @@ func (a *app) mayRestore(s drive.Service, name string, v drive.Version) (beside 
 
 // restoreTo stores v, a version of the file called name, as to on the drive,
 // or in the Downloads folder when to is "". It returns what to tell the user.
-func (a *app) restoreTo(h *drive.History, v drive.Version, name, to string) (string, error) {
+func (a *app) restoreTo(ctx context.Context, h *drive.History, v drive.Version, name, to string) (string, error) {
 	a.setStatus("Restoring " + printable(name) + "…")
 	defer a.setStatus("")
 	if to == "" {
 		file := freeName(downloads(), localName(copyName(name, v)))
-		if err := h.Fetch(v, file); err != nil {
+		if err := h.Fetch(ctx, v, file); err != nil {
 			return "", err
 		}
 		reveal(file)
@@ -307,7 +367,7 @@ func (a *app) restoreTo(h *drive.History, v drive.Version, name, to string) (str
 	}
 	defer os.RemoveAll(tmp)
 	file := filepath.Join(tmp, "file")
-	if err := h.Fetch(v, file); err != nil {
+	if err := h.Fetch(ctx, v, file); err != nil {
 		return "", err
 	}
 	if slices.Contains(m.Editing(), to) {

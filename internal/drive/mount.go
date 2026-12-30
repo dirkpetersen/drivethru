@@ -150,9 +150,7 @@ func uploadQueue(v *vfs.VFS, f rfs.Fs) []writeback.QueueInfo {
 func countUploads(v *vfs.VFS, queue []writeback.QueueInfo) (u Uploads) {
 	for _, q := range queue {
 		switch {
-		// Each failure doubles the delay; a canceled upload (the file was
-		// saved again) resets it.
-		case q.Delay > time.Duration(v.Opt.WriteBack).Seconds()*1.5:
+		case uploadFails(v, q):
 			u.Failing++
 		case q.Uploading:
 			u.Active++

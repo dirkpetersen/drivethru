@@ -175,6 +175,7 @@ type guardedFs struct {
 	once     sync.Once
 	names    names
 	snaps    snapshots
+	why      reasons
 }
 
 func (g *Guard) wrap(f rfs.Fs) *guardedFs {
@@ -193,6 +194,9 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 				return nil, rfs.ErrorPermissionDenied
 			}
 			o, err := move(ctx, unguarded(src), remote)
+			if partial.MatchString(src.Remote()) { // the end of an upload
+				w.why.note(remote, err)
+			}
 			return w.object(o), err
 		}
 	}
@@ -348,6 +352,7 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 		return nil, err
 	}
 	o, err := f.Fs.Put(ctx, counter{in, &f.sent}, src, options...)
+	f.why.note(src.Remote(), err)
 	return f.object(o), err
 }
 
@@ -412,7 +417,9 @@ func (o *guardedObject) Update(ctx context.Context, in io.Reader, src rfs.Object
 	if err != nil {
 		return err
 	}
-	return o.Object.Update(ctx, counter{in, &o.f.sent}, src, options...)
+	err = o.Object.Update(ctx, counter{in, &o.f.sent}, src, options...)
+	o.f.why.note(src.Remote(), err)
+	return err
 }
 
 func (o *guardedObject) Remove(ctx context.Context) error {

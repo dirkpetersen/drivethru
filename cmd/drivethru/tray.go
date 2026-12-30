@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,11 +48,11 @@ type app struct {
 	uploads drive.Uploads     // of m or closing
 	left    int               // files that wait for their upload until the next connect
 
-	passwords passwords  // for signing in again
-	restoring sync.Mutex // held while earlier versions are on screen
-	first     setup      // command line options for a service to add
-	fskitMu   sync.Mutex // the question about FSKit is on screen
-	macAsked  bool       // the user just chose macFUSE; guarded by busy
+	passwords passwords                 // for signing in again
+	windows   map[string]*dialog.Window // on screen, see window; under mu
+	first     setup                     // command line options for a service to add
+	fskitMu   sync.Mutex                // the question about FSKit is on screen
+	macAsked  bool                      // the user just chose macFUSE; guarded by busy
 	guard     *drive.Guard
 	aboutOpen sync.Mutex // held while About is on screen
 	restart   string     // the upgraded program to start after quitting; guarded by mu
@@ -139,6 +140,8 @@ func (a *app) ready() {
 		a.disconnect()
 		quit()
 	})
+	go watchRestore(a.ctx, a.restorePath)
+	go clearLooked()
 	go a.watchUploads()
 	go a.watchReleases()
 	go func() {
@@ -232,6 +235,8 @@ func enforceAccount(d drive.Drive) (drive.Drive, error) {
 
 // exit runs after the menu is gone, so it only removes the drive.
 func (a *app) exit() {
+	clearExplorer()
+	clearLooked()
 	if m := a.takeDrive(); m != nil {
 		m.Unmount()
 	}
@@ -474,6 +479,7 @@ func (a *app) buildMenu(always bool) {
 	onClick(a.toggle, a.toggleDrive)
 	a.open = systray.AddMenuItem("Open drive", "Show the drive's files")
 	onClick(a.open, func() { a.openDrive("") })
+	onClick(systray.AddMenuItem("Waiting uploads…", "Show the saved files that are not on the server yet"), a.showUploads)
 
 	systray.AddSeparator()
 	for _, s := range services {
@@ -484,7 +490,7 @@ func (a *app) buildMenu(always bool) {
 		it := systray.AddMenuItem(text, s.Host)
 		if on[s.Name] {
 			onClick(it.AddSubMenuItem("Open", ""), func() { a.openDrive(s.Name) })
-			onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the snapshots of the server"), func() { a.restoreFile(s) })
+			onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the snapshots of the server"), func() { a.restoreFile(s, "") })
 		} else if connected {
 			onClick(it.AddSubMenuItem("Connect again", ""), func() { a.connectService(s) })
 		}
@@ -518,6 +524,7 @@ func (a *app) buildMenu(always bool) {
 			login.Uncheck()
 		}
 	})
+	onClick(systray.AddMenuItem("Clear cache…", "Remove the copies of files on this computer that are also on the server"), a.clearCache)
 	onClick(systray.AddMenuItem("Report a problem…", "Collect details for your IT support"), a.report)
 	if newer != "" {
 		onClick(systray.AddMenuItem("Upgrade to "+newer+"…", "A new version of DriveThru is available"), a.about)
@@ -672,6 +679,9 @@ func (a *app) connectAll() (problems []string, offline error) {
 	a.mu.Lock()
 	a.m, a.lost, a.left = m, map[string]*retry{}, 0
 	a.mu.Unlock()
+	if err := setExplorer(m.Point); err != nil {
+		log.Printf("adding the entry to File Explorer: %v", err)
+	}
 	asked := a.macAsked
 	a.macAsked = false
 	switch {
@@ -754,6 +764,7 @@ func (a *app) disconnect() {
 	a.mu.Lock()
 	a.closing, a.problem, a.lost, a.offline = m, false, nil, nil
 	a.mu.Unlock()
+	clearExplorer()
 	a.setStatus(disconnecting)
 	if err := m.Unmount(); err != nil {
 		dialog.Info(a.ctx, title, "Disconnecting the drive failed: "+err.Error())

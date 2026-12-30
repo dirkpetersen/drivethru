@@ -1,9 +1,12 @@
 package drive
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +49,7 @@ func TestHistory(t *testing.T) {
 	// Snapshots in every folder (Ceph, NetApp) ...
 	put("ceph/a.txt", "three", 3)
 	put("ceph/same.txt", "same", 0)
+	put("ceph/new.txt", "new", 5)
 	put("ceph/.snap/_daily-1_99/a.txt", "one", 1)
 	put("ceph/.snap/_daily-1_99/same.txt", "same", 0)
 	put("ceph/.snap/_daily-1_99/gone.txt", "gone", 0)
@@ -89,12 +93,15 @@ func TestHistory(t *testing.T) {
 			for _, v := range e.Versions {
 				b.WriteString(" " + v.Snapshot)
 			}
+			if e.Same > 0 {
+				b.WriteString(" =" + strconv.Itoa(e.Same))
+			}
 			b.WriteString(";")
 		}
 		return b.String()
 	}
 	ceph := open("ceph")
-	if got := show(ceph, ""); got != "a.txt _daily-3_99 _daily-1_99;gone.txt(deleted) _daily-1_99;" {
+	if got := show(ceph, ""); got != "a.txt _daily-3_99 _daily-1_99;gone.txt(deleted) _daily-1_99;new.txt;same.txt =1;" {
 		t.Errorf("ceph: %s", got)
 	}
 	zfs := open("zfs/lab")
@@ -110,17 +117,21 @@ func TestHistory(t *testing.T) {
 	if got := show(open("snapper"), ""); got != "d.txt 7;" {
 		t.Errorf("snapper: %s", got)
 	}
-	if list, n, err := open("none").Folder(""); err != nil || n != 0 || len(list) != 0 {
-		t.Errorf("without snapshots: %v, %d, %v", list, n, err)
+	if list, n, err := open("none").Folder(""); err != nil || len(n) != 0 || len(list) != 1 {
+		t.Errorf("without snapshots: %v, %v, %v", list, n, err)
 	}
 
 	list, n, err := ceph.Folder("")
-	if err != nil || n != 3 {
-		t.Fatalf("%d snapshots, %v", n, err)
+	var names []string
+	for _, s := range n {
+		names = append(names, s.Name+" "+s.Path)
+	}
+	if err != nil || !slices.Equal(names, []string{"_daily-3_99 .snap/_daily-3_99", "_daily-2_99 .snap/_daily-2_99", "_daily-1_99 .snap/_daily-1_99"}) {
+		t.Fatalf("snapshots %v, %v", n, err)
 	}
 	to := filepath.Join(t.TempDir(), "a.txt")
 	old := list[0].Versions[1]
-	if err := ceph.Fetch(old, to); err != nil {
+	if err := ceph.Fetch(context.Background(), old, to); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(to)
@@ -128,7 +139,16 @@ func TestHistory(t *testing.T) {
 	if err != nil || string(b) != "one" || !i.ModTime().Equal(old.Time) {
 		t.Errorf("got %q, %v", b, err)
 	}
-	if ceph.Fetch(old, to) == nil {
+	if ceph.Fetch(context.Background(), old, to) == nil {
 		t.Error("overwrote a file")
+	}
+}
+
+func TestNewerSnapshot(t *testing.T) {
+	l := []string{"_daily-2026-12-24.00:00:08_1", "_weekly-2026-12-20.00:00:08_1", "_weekly-2026-12-27.00:00:08_1", "_daily-2026-12-27.00:00:08_1", "manual"}
+	slices.SortFunc(l, newerSnapshot)
+	want := []string{"manual", "_weekly-2026-12-27.00:00:08_1", "_daily-2026-12-27.00:00:08_1", "_daily-2026-12-24.00:00:08_1", "_weekly-2026-12-20.00:00:08_1"}
+	if !slices.Equal(l, want) {
+		t.Errorf("got %q", l)
 	}
 }
