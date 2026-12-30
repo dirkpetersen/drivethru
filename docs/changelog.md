@@ -1,5 +1,11 @@
 # Release notes
 
+## v1.2.1
+
+**Fixed**
+
+- On Windows, a second upgrade without a restart of the computer in between failed with *The upgrade did not work* and a message about renaming `drivethru.exe`. The older version does the upgrade, so v1.1.0 and v1.2.0 can still show this once: restart the computer, then upgrade.
+
 ## v1.2.0
 
 **New**

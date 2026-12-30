@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -315,14 +316,14 @@ func copyFile(src, dest string) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return false, err
 	}
-	tmp, old := dest+".drivethru-new", dest+".drivethru-old"
+	tmp := dest + ".drivethru-new"
 	if err := copyData(src, tmp, 0o755); err != nil {
 		_ = os.Remove(tmp)
 		return false, err
 	}
 	// Windows can rename a running exe (the SSH helper may still run from
 	// the old copy) but not replace or delete it: move it aside first.
-	_ = os.Remove(old)
+	old := asideName(dest)
 	if err := os.Rename(dest, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		_ = os.Remove(tmp)
 		return false, err
@@ -334,6 +335,26 @@ func copyFile(src, dest string) (bool, error) {
 	}
 	_ = os.Remove(old) // fails while it runs; the next update removes it
 	return true, nil
+}
+
+// asideName deletes the old copies of dest that no process runs from any more
+// and returns a free name for the next one.
+func asideName(dest string) string {
+	base := dest + ".drivethru-old"
+	name := ""
+	for i := range 100 {
+		n := base
+		if i > 0 {
+			n += strconv.Itoa(i)
+		}
+		if err := os.Remove(n); (err == nil || errors.Is(err, fs.ErrNotExist)) && name == "" {
+			name = n
+		}
+	}
+	if name == "" {
+		return base
+	}
+	return name
 }
 
 func copyData(src, dst string, perm fs.FileMode) error {
