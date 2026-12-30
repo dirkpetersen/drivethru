@@ -169,6 +169,9 @@ func (f *fuseFS) Symlink(target, link string) int {
 }
 
 func (f *fuseFS) Rename(from, to string) int {
+	if f.snaps.apart(from, to) {
+		return -fuse.EXDEV
+	}
 	if f.snaps.readOnly(f.VFS, from, to) || !f.r.rename(from, to) {
 		return -fuse.EACCES
 	}

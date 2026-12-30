@@ -17,6 +17,7 @@
 
 **Fixed**
 
+- Moving a file or folder from a service on one server to a service on another server could move a different file: the one with the same path on the other server. DriveThru now copies the file to the other server and then deletes the old one. On a Mac without macFUSE such a move gives an error: copy instead.
 - On Windows, choosing **Restore earlier version…** again while its window was behind others seemed to do nothing. Now the window comes to the front.
 - When DriveThru connected again while the last connection was still cleaning up, the drive could come back without its cache. Programs could then not save as usual, and saved files that waited for their upload stayed on the computer. DriveThru now waits until the cache works, and says so when it does not.
 - On a Mac, connecting could fail with *helper login: ... socket is not connected* when the process that holds your sign-in was just ending. DriveThru now starts a new one.

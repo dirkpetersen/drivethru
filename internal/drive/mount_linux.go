@@ -191,6 +191,9 @@ func (d linuxDir) Rename(_ context.Context, req *fuse.RenameRequest, newDir fuse
 	if !ok {
 		return fuse.Errno(syscall.EIO)
 	}
+	if d.fs.snaps.apart(d.name(req.OldName), to.name(req.NewName)) {
+		return fuse.Errno(syscall.EXDEV)
+	}
 	if d.fs.snaps.readOnly(d.VFS(), d.name(req.OldName), to.name(req.NewName)) || !d.fs.r.rename(d.name(req.OldName), to.name(req.NewName)) {
 		return errRefused
 	}

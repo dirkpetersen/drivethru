@@ -176,6 +176,22 @@ type guardedFs struct {
 	names    names
 	snaps    snapshots
 	why      reasons
+	servers  map[string]string // the ssh alias of each service
+}
+
+var errApart = errors.New("the new name is on another server")
+
+// apart reports whether the paths from and to are on different servers. rclone
+// would then rename on the server of to, with the path that the file has on
+// the other one: that can be a different file. The mounts answer that it is
+// another disk, so programs copy the file and then delete it.
+func (f *guardedFs) apart(from, to string) bool {
+	if f == nil {
+		return false
+	}
+	a, _, _ := strings.Cut(cleanName(from), "/")
+	b, _, _ := strings.Cut(cleanName(to), "/")
+	return a != b && f.servers[a] != f.servers[b]
 }
 
 func (g *Guard) wrap(f rfs.Fs) *guardedFs {
@@ -193,6 +209,9 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 			if w.snaps.inside(remote) {
 				return nil, rfs.ErrorPermissionDenied
 			}
+			if w.apart(src.Remote(), remote) {
+				return nil, errApart
+			}
 			o, err := move(ctx, unguarded(src), remote)
 			if partial.MatchString(src.Remote()) { // the end of an upload
 				w.why.note(remote, err)
@@ -207,6 +226,9 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 			}
 			if w.snaps.inside(to) {
 				return rfs.ErrorPermissionDenied
+			}
+			if w.apart(from, to) {
+				return errApart
 			}
 			if s, ok := src.(*guardedFs); ok {
 				src = s.Fs

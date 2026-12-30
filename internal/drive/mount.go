@@ -242,6 +242,10 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 		return nil, fmt.Errorf("putting the services together: %w", err)
 	}
 	w := g.wrap(f)
+	w.servers = map[string]string{}
+	for _, s := range services {
+		w.servers[s.Name] = s.Alias
+	}
 	if HomeNoUpload {
 		w.home, w.homes = newHomeRule(homes, g.OnRefuse), homes
 	}

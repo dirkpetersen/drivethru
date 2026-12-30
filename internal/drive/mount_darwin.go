@@ -106,6 +106,9 @@ func (f macFS) Symlink(target, link string) error {
 }
 
 func (f macFS) Rename(from, to string) error {
+	if snapshotsOf(f.v).apart(from, to) {
+		return errApart // go-nfs has no way to say EXDEV
+	}
 	if f.readOnly(from, to) || !f.r.rename(from, to) {
 		return os.ErrPermission
 	}
