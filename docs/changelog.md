@@ -21,6 +21,7 @@
 
 **Fixed**
 
+- A file could show its old size for up to a minute after it was uploaded, when a program had kept it open for some minutes before writing. A program that opened the file in that minute got a cut or wrong copy, and saving that copy damaged the file on the server. DriveThru now knows the new file as soon as the upload ends.
 - Moving a file or folder from a service on one server to a service on another server could move a different file: the one with the same path on the other server. DriveThru now copies the file to the other server and then deletes the old one. On a Mac without macFUSE such a move gives an error: copy instead.
 - On Windows, choosing **Restore earlier version…** again while its window was behind others seemed to do nothing. Now the window comes to the front.
 - When DriveThru connected again while the last connection was still cleaning up, the drive could come back without its cache. Programs could then not save as usual, and saved files that waited for their upload stayed on the computer. DriveThru now waits until the cache works, and says so when it does not.
