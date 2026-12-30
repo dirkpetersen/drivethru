@@ -25,6 +25,8 @@ import (
 	"github.com/rclone/rclone/vfs"
 	"github.com/rclone/rclone/vfs/vfscache/writeback"
 	"github.com/rclone/rclone/vfs/vfscommon"
+
+	"github.com/dirkpetersen/drivethru/internal/awsconf"
 )
 
 // Settings from the rclone mount and VFS docs (v1.76), chosen so Office and
@@ -42,7 +44,7 @@ import (
 //   - vfs_handle_caching 0: with rclone's default a file stays open for 5 s
 //     after a program closed it, and on Windows a file that is saved by a
 //     rename in that time ends up empty (see renameFile).
-//   - Windows network_mode with volname \\sshfs\DriveThru: Explorer treats the
+//   - Windows network_mode with volname \\rclone\DriveThru: Explorer treats the
 //     drive as a network drive (no thumbnails of large remote files).
 var vfsSettings = map[string]string{
 	"vfs_cache_mode":           "full",
@@ -76,7 +78,8 @@ func initRclone() error {
 		if dir, err = os.UserCacheDir(); err != nil {
 			return
 		}
-		err = config.SetCacheDir(filepath.Join(dir, "DriveThru"))
+		cacheHome = filepath.Join(dir, "DriveThru")
+		err = config.SetCacheDir(cacheHome)
 	})
 	return err
 }
@@ -111,9 +114,9 @@ type Mounted struct {
 
 // Uploads counts the saved files that are not on the servers yet.
 type Uploads struct {
-	Waiting int // saved, and uploaded in a few seconds
+	Waiting int // saved, and uploaded in a few seconds; during a pause, when it ends
 	Active  int // uploading now
-	Failing int // the last try failed; rclone tries again
+	Failing int // the last try failed; rclone tries again. Never during a pause
 
 	// Only from Mounted.Uploads:
 	Percent int     // of all bytes since the queue was last empty
@@ -123,7 +126,7 @@ type Uploads struct {
 // Uploads returns the current state of the upload queue.
 func (m *Mounted) Uploads() Uploads {
 	queue := uploadQueue(m.mp.VFS, m.f)
-	u := countUploads(m.mp.VFS, queue)
+	u := counted(m.mp.VFS, m.f, queue)
 	var sent map[string]int64
 	if u.Active > 0 {
 		sent = sentBytes()
@@ -150,9 +153,7 @@ func uploadQueue(v *vfs.VFS, f rfs.Fs) []writeback.QueueInfo {
 func countUploads(v *vfs.VFS, queue []writeback.QueueInfo) (u Uploads) {
 	for _, q := range queue {
 		switch {
-		// Each failure doubles the delay; a canceled upload (the file was
-		// saved again) resets it.
-		case q.Delay > time.Duration(v.Opt.WriteBack).Seconds()*1.5:
+		case uploadFails(v, q):
 			u.Failing++
 		case q.Uploading:
 			u.Active++
@@ -179,6 +180,10 @@ func sftpRemote(s Service, sshCmd []string) (string, error) {
 	}).String() + ":" + s.Root, nil
 }
 
+// cacheName is the name of the combined remote, and so of its folder in vfs
+// and vfsMeta in the cache.
+const cacheName = "services"
+
 // combined shows each remote (an rclone path) as the folder it is keyed by.
 func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 	info, err := rfs.Find("combine")
@@ -191,7 +196,7 @@ func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 	}
 	// The name is also the VFS cache folder. It and the service names must
 	// stay the same, so that waiting uploads continue at the next connect.
-	return info.NewFs(ctx, "services", "", defaults(info.Options, map[string]string{"upstreams": up.String()}))
+	return info.NewFs(ctx, cacheName, "", defaults(info.Options, map[string]string{"upstreams": up.String()}))
 }
 
 // Mount shows services as folders of the drive d. sshCmd returns the command
@@ -199,18 +204,38 @@ func combined(ctx context.Context, remotes map[string]string) (rfs.Fs, error) {
 // the login the helper holds. A service that cannot be opened is left out
 // and reported in Failed; Mount fails when none can. All changes pass g.
 func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd func(alias string) []string) (*Mounted, error) {
-	if err := initRclone(); err != nil {
+	if err := useCache(d); err != nil {
 		return nil, fmt.Errorf("setting up rclone: %w", err)
 	}
 	var (
-		mu     sync.Mutex
-		wg     sync.WaitGroup
-		remote = map[string]string{}
-		homes  = map[string]*serverHome{}
-		failed = map[string]error{}
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		remote  = map[string]string{}
+		homes   = map[string]*serverHome{}
+		buckets = map[string]bool{}
+		logins  = map[string]string{}
+		failed  = map[string]error{}
 	)
 	for _, s := range services {
 		wg.Go(func() {
+			if s.S3() { // no request: a bucket needs no connection
+				p, err := awsconf.Find(s.Profile)
+				r := ""
+				if err == nil {
+					r, err = s3Remote(p, s)
+				}
+				if err == nil {
+					_, err = cache.Get(s3Context(ctx), r) // combine takes it from this cache
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					failed[s.Name] = err
+					return
+				}
+				remote[s.Name], buckets[s.Name], logins[s.Name] = r, true, p.Login
+				return
+			}
 			r, err := sftpRemote(s, sshCmd(s.Alias))
 			if err == nil {
 				_, err = cache.Get(ctx, r) // combine takes it from this cache
@@ -243,7 +268,23 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 	if err != nil {
 		return nil, fmt.Errorf("putting the services together: %w", err)
 	}
-	w := g.wrap(f)
+	if len(buckets) == 0 {
+		buckets = nil
+	} else {
+		for name := range remote {
+			buckets[name] = buckets[name]
+		}
+	}
+	g.SetUploadLimit(d.UploadLimit)
+	w := g.wrapMixed(f, buckets)
+	w.logins, w.why.tell = logins, w.signInReason
+	w.servers = map[string]string{}
+	for _, s := range services {
+		w.servers[s.Name] = s.Alias
+		if s.S3() {
+			w.servers[s.Name] = "s3 " + s.Name
+		}
+	}
 	if HomeNoUpload {
 		w.home, w.homes = newHomeRule(homes, g.OnRefuse), homes
 	}
@@ -369,7 +410,8 @@ const mountTries = 30
 // Unmount first waits up to a minute for saved files to reach the server
 // (see settle), then removes the drive. Uploads still
 // waiting after that stay in the cache and go up at the next connect. It
-// does not wait while the guard holds changes.
+// does not wait while the guard holds changes. While the user pauses the
+// uploads it waits only for those that are running.
 func (m *Mounted) Unmount() error {
 	if m.mp.VFS != nil && m.f.g.Held() == nil {
 		m.settle()

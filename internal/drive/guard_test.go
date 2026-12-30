@@ -92,11 +92,12 @@ func newGuarded(t *testing.T, files int) *guarded {
 	if err := initRclone(); err != nil {
 		t.Fatal(err)
 	}
-	old := config.GetCacheDir()
-	if err := config.SetCacheDir(t.TempDir()); err != nil {
+	old := cacheHome
+	cacheHome = t.TempDir()
+	if err := config.SetCacheDir(cacheHome); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { config.SetCacheDir(old) })
+	t.Cleanup(func() { cacheHome = old; config.SetCacheDir(old) })
 	x := &guarded{T: t, dir: t.TempDir()}
 	for i := range files {
 		if err := os.WriteFile(filepath.Join(x.dir, x.name(i)), original(i), 0o600); err != nil {
@@ -239,7 +240,7 @@ func TestGuardEncryptCopyAndDelete(t *testing.T) {
 
 	// Throw the waiting changes away: the server keeps what it has.
 	x.disconnect()
-	dir, err := SetAside()
+	dir, err := SetAside(Drive{})
 	if err != nil {
 		t.Fatal(err)
 	}

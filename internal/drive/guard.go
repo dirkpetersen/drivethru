@@ -19,7 +19,9 @@ import (
 
 	rfs "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
+	"github.com/rclone/rclone/fs/hash"
 	"github.com/rclone/rclone/lib/encoder"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -43,6 +45,9 @@ type Guard struct {
 	held  []string             // the files of the alarm; nil when nothing is held
 	freed chan struct{}        // closed by Resume
 	quiet time.Time            // no alarm before this time
+
+	pause pause                        // the user's, see pause.go
+	limit atomic.Pointer[rate.Limiter] // of the upload speed; nil without one
 }
 
 // NewGuard returns a guard that calls alarm, in its own goroutine, when it
@@ -66,7 +71,7 @@ func NewGuard(alarm func()) (*Guard, error) {
 	return g, nil
 }
 
-func holdFile() string { return filepath.Join(config.GetCacheDir(), "ransomware-hold.json") }
+func holdFile() string { return filepath.Join(cacheHome, "ransomware-hold.json") }
 
 // Held returns the files that raised the alarm, or nil when changes flow.
 func (g *Guard) Held() []string {
@@ -132,11 +137,11 @@ func (g *Guard) mark(name string) {
 	}
 }
 
-// SetAside moves everything in the cache, with the changes that never
+// SetAside moves everything in the cache of d, with the changes that never
 // reached the servers, to a new folder and returns it. The drive must be
 // disconnected.
-func SetAside() (string, error) {
-	if err := initRclone(); err != nil {
+func SetAside(d Drive) (string, error) {
+	if err := useCache(d); err != nil {
 		return "", err
 	}
 	dir := filepath.Join(config.GetCacheDir(), "set-aside", time.Now().Format("2006-01-02 15.04.05"))
@@ -144,11 +149,11 @@ func SetAside() (string, error) {
 		return "", err
 	}
 	// The metadata first: without it rclone uploads nothing from the cache.
-	for _, d := range []string{"vfsMeta", "vfs"} {
-		from := filepath.Join(config.GetCacheDir(), d)
+	for _, name := range []string{"vfsMeta", "vfs"} {
+		from := filepath.Join(config.GetCacheDir(), name)
 		var err error
 		for range 20 { // files can stay open for a moment after the disconnect
-			if err = os.Rename(from, filepath.Join(dir, d)); err == nil || errors.Is(err, os.ErrNotExist) {
+			if err = os.Rename(from, filepath.Join(dir, name)); err == nil || errors.Is(err, os.ErrNotExist) {
 				err = nil
 				break
 			}
@@ -172,27 +177,83 @@ type guardedFs struct {
 	homes    map[string]*serverHome
 	open     openFiles
 	sent     atomic.Int64 // bytes uploaded so far
+	underway underway     // the uploads that are past admit
 	once     sync.Once
 	names    names
 	snaps    snapshots
+	why      reasons
+	servers  map[string]string // the ssh alias of each service, or "s3 " and its name
+	buckets  map[string]bool   // see wrapMixed
+	fresh    fresh
+	logins   map[string]string // by service, the profile for "aws sso login"
 }
 
-func (g *Guard) wrap(f rfs.Fs) *guardedFs {
-	w := &guardedFs{Fs: f, g: g, closed: make(chan struct{})}
+var errApart = errors.New("the new name is on another server")
+
+// apart reports whether the paths from and to are on different servers. rclone
+// would then rename on the server of to, with the path that the file has on
+// the other one: that can be a different file. The mounts answer that it is
+// another disk, so programs copy the file and then delete it.
+func (f *guardedFs) apart(from, to string) bool {
+	if f == nil {
+		return false
+	}
+	a, b := serviceIn(f.servers, from), serviceIn(f.servers, to)
+	return a != b && f.servers[a] != f.servers[b]
+}
+
+// serviceIn returns the key of m that is the service of name, a path on the
+// drive. Windows also asks for names in another case.
+func serviceIn[T any](m map[string]T, name string) string {
+	first, _, _ := strings.Cut(cleanName(name), "/")
+	if _, ok := m[first]; !ok {
+		for k := range m {
+			if strings.EqualFold(k, first) {
+				return k
+			}
+		}
+	}
+	return first
+}
+
+func (g *Guard) wrap(f rfs.Fs) *guardedFs { return g.wrapMixed(f, nil) }
+
+// wrapMixed is wrap for services of which some are S3 buckets. buckets has
+// all services, with true for a bucket; nil when there is none.
+func (g *Guard) wrapMixed(f rfs.Fs, buckets map[string]bool) *guardedFs {
+	w := &guardedFs{Fs: f, g: g, closed: make(chan struct{}), buckets: buckets}
 	ft := *f.Features()
+	if len(buckets) > 0 {
+		mixFeatures(f, &ft, onlyBuckets(buckets))
+	}
 	// Other ways to write, which the VFS does without.
 	ft.Copy, ft.Purge, ft.PutStream, ft.PutUnchecked, ft.OpenWriterAt, ft.OpenChunkWriter, ft.MergeDirs = nil, nil, nil, nil, nil, nil, nil
 	ft.ListR, ft.ListP = nil, nil // would return objects without a guard
 	ft.UnWrap = func() rfs.Fs { return f }
 	if move := ft.Move; move != nil {
 		ft.Move = func(ctx context.Context, src rfs.Object, remote string) (rfs.Object, error) {
+			if src.Remote() == remote { // the end of an upload to a bucket
+				return src, nil
+			}
 			if err := w.check(src.Remote()); err != nil {
 				return nil, err
 			}
 			if w.snaps.inside(remote) {
 				return nil, rfs.ErrorPermissionDenied
 			}
+			if w.apart(src.Remote(), remote) {
+				return nil, errApart
+			}
+			if partial.MatchString(src.Remote()) {
+				defer w.underway.add(remote)() // still that upload, see settle
+			}
 			o, err := move(ctx, unguarded(src), remote)
+			if partial.MatchString(src.Remote()) { // the end of an upload
+				w.why.note(remote, err)
+				if err == nil {
+					w.fresh.ended(remote, o)
+				}
+			}
 			return w.object(o), err
 		}
 	}
@@ -203,6 +264,9 @@ func (g *Guard) wrap(f rfs.Fs) *guardedFs {
 			}
 			if w.snaps.inside(to) {
 				return rfs.ErrorPermissionDenied
+			}
+			if w.apart(from, to) {
+				return errApart
 			}
 			if s, ok := src.(*guardedFs); ok {
 				src = s.Fs
@@ -244,21 +308,26 @@ func (f *guardedFs) check(name string) error {
 	return nil
 }
 
-// wait returns when changes are not held.
+// wait returns when changes are not held and uploads are not paused.
 func (f *guardedFs) wait(ctx context.Context) error {
 	for {
 		f.g.mu.Lock()
-		held, freed := f.g.held != nil, f.g.freed
+		held, freed := f.g.held != nil, (<-chan struct{})(f.g.freed)
 		f.g.mu.Unlock()
+		stopped := errors.New("changes to the server are held")
 		if !held {
-			return nil
+			paused, resumed := f.g.pause.state()
+			if !paused {
+				return nil
+			}
+			freed, stopped = resumed, errPaused
 		}
 		select {
 		case <-freed:
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-f.closed:
-			return errors.New("changes to the server are held")
+			return stopped
 		}
 	}
 }
@@ -347,7 +416,16 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 	if err != nil {
 		return nil, err
 	}
-	o, err := f.Fs.Put(ctx, counter{in, &f.sent}, src, options...)
+	defer f.underway.add(src.Remote())()
+	in = f.upload(ctx, in)
+	if f.inS3(src.Remote()) {
+		return f.putS3(ctx, in, src, options...)
+	}
+	o, err := f.Fs.Put(ctx, in, src, options...)
+	f.why.note(src.Remote(), err)
+	if err == nil && !partial.MatchString(src.Remote()) { // else Move ends the upload
+		f.fresh.ended(src.Remote(), o)
+	}
 	return f.object(o), err
 }
 
@@ -366,15 +444,20 @@ func (f *guardedFs) Rmdir(ctx context.Context, dir string) error {
 }
 
 func (f *guardedFs) NewObject(ctx context.Context, remote string) (rfs.Object, error) {
+	asked := f.fresh.now()
 	o, err := f.Fs.NewObject(ctx, remote)
-	return f.object(o), err
+	if o == nil {
+		return nil, err
+	}
+	return &guardedObject{Object: o, f: f, seq: asked}, err
 }
 
 func (f *guardedFs) List(ctx context.Context, dir string) (rfs.DirEntries, error) {
+	asked := f.fresh.now()
 	entries, err := f.Fs.List(ctx, dir)
 	for i, e := range entries {
 		if o, ok := e.(rfs.Object); ok {
-			entries[i] = f.object(o)
+			entries[i] = &guardedObject{Object: o, f: f, seq: asked}
 		}
 	}
 	if err == nil {
@@ -385,34 +468,59 @@ func (f *guardedFs) List(ctx context.Context, dir string) (rfs.DirEntries, error
 
 // guardedObject is a file of a guardedFs.
 type guardedObject struct {
-	rfs.Object
-	f *guardedFs
+	rfs.Object // use cur, not this
+	f          *guardedFs
+	seq        uint64 // fresh.now when the server was asked
+}
+
+func (o *guardedObject) Size() int64    { return o.cur().Size() }
+func (o *guardedObject) Storable() bool { return o.cur().Storable() }
+func (o *guardedObject) String() string { return o.cur().String() }
+
+func (o *guardedObject) Hash(ctx context.Context, t hash.Type) (string, error) {
+	return o.cur().Hash(ctx, t)
+}
+
+func (o *guardedObject) Open(ctx context.Context, options ...rfs.OpenOption) (io.ReadCloser, error) {
+	return o.cur().Open(ctx, options...)
 }
 
 func (f *guardedFs) object(o rfs.Object) rfs.Object {
 	if o == nil {
 		return nil
 	}
-	return &guardedObject{o, f}
+	return &guardedObject{Object: o, f: f, seq: f.fresh.now()}
 }
 
 func unguarded(o rfs.Object) rfs.Object {
 	if g, ok := o.(*guardedObject); ok {
-		return g.Object
+		return g.cur()
 	}
 	return o
 }
 
-func (o *guardedObject) Fs() rfs.Info { return o.f }
+func (o *guardedObject) Fs() rfs.Info {
+	if o.f.inS3(o.Remote()) {
+		return s3Info{o.f}
+	}
+	return o.f
+}
 
-func (o *guardedObject) UnWrap() rfs.Object { return o.Object }
+func (o *guardedObject) UnWrap() rfs.Object { return o.cur() }
 
 func (o *guardedObject) Update(ctx context.Context, in io.Reader, src rfs.ObjectInfo, options ...rfs.OpenOption) error {
 	in, err := o.f.admit(ctx, in, src)
 	if err != nil {
 		return err
 	}
-	return o.Object.Update(ctx, counter{in, &o.f.sent}, src, options...)
+	defer o.f.underway.add(src.Remote())()
+	cur := o.cur()
+	err = cur.Update(ctx, o.f.upload(ctx, in), src, options...)
+	o.f.why.note(src.Remote(), err)
+	if err == nil {
+		o.f.fresh.ended(src.Remote(), cur)
+	}
+	return err
 }
 
 func (o *guardedObject) Remove(ctx context.Context) error {
@@ -422,5 +530,5 @@ func (o *guardedObject) Remove(ctx context.Context) error {
 	if err := o.f.check(o.Remote()); err != nil {
 		return err
 	}
-	return o.Object.Remove(ctx)
+	return o.cur().Remove(ctx)
 }

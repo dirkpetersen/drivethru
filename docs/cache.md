@@ -1,6 +1,6 @@
 # Files and cache
 
-DriveThru keeps the files you open in a cache on your computer. That makes them fast and lets Office work as usual. When you save, the file goes to the cache at once and to the server about 5 seconds later.
+DriveThru keeps the files you open in a cache on your computer. That makes them fast and lets Office work as usual. When you save, the file goes to the cache at once and to the server about 5 seconds later. If you [pause the uploads](using.md#pause-uploads), it waits in the cache until you resume.
 
 ## What this means for you
 
@@ -18,17 +18,52 @@ A file is removed from the cache when nobody used it for 24 hours, and earlier w
 
 An [unattended setup](unattended.md#cache) can set these three limits.
 
+### Clear the cache
+
+**Clear cache…** in the menu shows how much the cache uses and removes the copies, for example when your disk is full or before you hand over the computer. Files that are open, or not on the server yet, stay. Files on the server do not change; the next time you open one, it is downloaded again. After you chose [another folder for the cache](#another-folder-for-the-cache), it clears the folder in use, not the old one.
+
 ## Where things are
 
 | What | Windows | macOS | Linux |
 |---|---|---|---|
-| Cache | `%LOCALAPPDATA%\DriveThru` | `~/Library/Caches/DriveThru` | `~/.cache/DriveThru` |
+| Cache, unless [you chose another folder](#another-folder-for-the-cache) | `%LOCALAPPDATA%\DriveThru` | `~/Library/Caches/DriveThru` | `~/.cache/DriveThru` |
 | Settings | `%APPDATA%\DriveThru\drive.json` | `~/Library/Application Support/DriveThru/drive.json` | `~/.config/DriveThru/drive.json` |
 | Log | `%USERPROFILE%\.local\state\drivethru\drivethru.log` | `~/.local/state/drivethru/drivethru.log` | `~/.local/state/drivethru/drivethru.log` |
 | SSH entries | `%USERPROFILE%\.ssh\config.d\drivethru` | `~/.ssh/config.d/drivethru` | `~/.ssh/config.d/drivethru` |
 
 !!! warning "Do not delete the cache by hand"
-    It can hold saved files that are not on the server yet. Wait until the icon is blue.
+    It can hold saved files that are not on the server yet. Use [**Clear cache…**](#clear-the-cache) in the menu.
+
+## Another folder for the cache
+
+If your home folder is on a network drive or has a quota, as on many shared Linux computers, put the cache on a local disk:
+
+=== "Linux"
+
+    ```
+    drivethru --unattended --cache-dir /scratch/$USER/drivethru
+    ```
+
+=== "macOS"
+
+    ```
+    ~/.local/bin/drivethru --unattended --cache-dir /Volumes/Data/drivethru-cache
+    ```
+
+=== "Windows"
+
+    ```powershell
+    & "$HOME\.local\bin\drivethru.exe" --unattended --cache-dir D:\DriveThru-cache
+    ```
+
+This needs a DriveThru that is already set up. A DriveThru that is running connects again with the new folder within seconds, so save and close your files first. The setting is kept; `--cache-dir auto` goes back to the normal folder.
+
+- **Everything must be uploaded first.** While saved files wait for their upload, DriveThru changes nothing and says so. Wait until the icon is blue.
+- **The old cache stays** where it is. When the icon is blue again, you can delete the folders `vfs` and `vfsMeta` in the old folder.
+- **The folder is for you only.** DriveThru creates it that way. It refuses a folder that belongs to someone else, that other users can change (on Windows: open), or that has other files in it.
+- **Use a disk of the computer.** A network drive works, but it is slower, and DriveThru warns you. Do not use a folder that is emptied automatically: a saved file could be deleted before it is uploaded.
+
+The result, also of a refusal, is in the [log](#where-things-are). Without `--unattended` DriveThru shows it in a window.
 
 ## Your home directory
 
@@ -54,7 +89,7 @@ IT departments can [build DriveThru without this limit](editions.md#home-directo
 
 ## Hidden files
 
-On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux they are always hidden this way. Nothing changes on the server.
+On Windows, files and folders whose names start with a dot, such as `.bashrc` and `.ssh`, are hidden like other hidden files. So are files that start with `~`, such as the `~$report.docx` that Word makes while a document is open. To see them in File Explorer, choose **View > Show > Hidden items**. On macOS and Linux only names that start with a dot are hidden, as always. Nothing changes on the server.
 
 Windows does not let some programs save over a hidden file, on any disk. If a program says *Access is denied* for such a file, save it with another editor.
 

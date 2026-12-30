@@ -91,3 +91,39 @@ Home directories on research computing systems are for settings and software, no
     ```
 
 The files then have `-home-upload` in their names. They do not upgrade themselves, because the releases have the limit.
+
+## S3 storage
+
+DriveThru can also show S3 buckets, from Amazon or from a local S3 service such as Ceph, as folders on the drive. This is an advanced feature that only a few users need, so it is not in the rest of this documentation. Users find it in the menu under **Advanced Config… > Add S3 Service…**
+
+- **Keys:** DriveThru uses the profiles with access keys in `~/.aws`, the files of the AWS command line. It can add a profile there, and keeps a copy of the old files. It stores no keys anywhere else.
+- **Single sign-on:** profiles of AWS IAM Identity Center (`sso_session`, or the older `sso_start_url`) work too, and so do roles (`role_arn` with `source_profile`) that such a profile or a profile with access keys may take. DriveThru does not sign in itself. When the sign-in is missing or has expired, it tells the user to run `aws sso login --profile NAME` in a terminal. Files that are saved meanwhile wait on the computer and are uploaded after the sign-in. Profiles with `credential_process`, and roles that ask for a code (`mfa_serial`), are not offered.
+- **Earlier versions:** in a bucket with versioning, **Restore earlier version…** shows the earlier versions of a file, and deleted files, and restores them. The keys need the right to list and read versions (`s3:ListBucketVersions`, `s3:GetObjectVersion`). Without versioning DriveThru says so; it never turns it on. Whole folders cannot be restored from a bucket: a bucket has no snapshots.
+- **Limits:** Renaming a file copies it on the server, so renaming a large folder takes long. Files show the time of their upload.
+- **Ransomware warning:** it covers buckets too.
+
+Two options, also with [`--unattended`](unattended.md), prepare S3 for your users. They are kept until you set them again:
+
+| Option | What it does |
+|---|---|
+| `--s3-endpoint https://s3.example.edu` | The address that DriveThru suggests when a user sets up keys for a local S3 service. An empty value removes it. |
+| `--s3-allow s3.example.edu,aws` | The only S3 servers that users can add or connect; `aws` is Amazon. `any` removes the limit, which is the default. |
+
+!!! note
+    `--s3-allow` prevents mistakes. It is not a security boundary: the setting is in a file of the user.
+
+To build DriveThru without S3, which also makes the program about a third smaller:
+
+=== "Linux and macOS"
+
+    ```sh
+    make linux DISABLE_S3=true
+    ```
+
+=== "Windows"
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File make.ps1 windows -DisableS3 true
+    ```
+
+The files then have `-no-s3` in their names. They do not upgrade themselves, because the releases have S3.

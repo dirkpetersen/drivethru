@@ -221,6 +221,9 @@ func (a *app) checkLogins() {
 	names := map[string][]string{} // services by alias
 	if m != nil {
 		for _, s := range m.Services {
+			if s.S3() {
+				continue // no sign-in to lose
+			}
 			names[s.Alias] = append(names[s.Alias], s.Name)
 		}
 	}

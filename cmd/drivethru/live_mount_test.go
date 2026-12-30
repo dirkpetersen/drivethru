@@ -86,7 +86,7 @@ func TestMountProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := drive.Mount(context.Background(), drive.Drive{MacMount: os.Getenv("DRIVETHRU_MAC_MOUNT")}, g, []drive.Service{d},
+	m, err := drive.Mount(context.Background(), drive.Drive{MacMount: os.Getenv("DRIVETHRU_MAC_MOUNT"), CacheDir: liveCache()}, g, []drive.Service{d},
 		func(alias string) []string { return []string{os.Getenv("DRIVETHRU_BIN"), "ssh-exec", alias} })
 	if err != nil {
 		t.Fatal(err)

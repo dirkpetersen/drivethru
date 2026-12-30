@@ -80,7 +80,7 @@ func (a *app) reportText() string {
 	a.mu.Lock()
 	d, m, u, left, stopped := a.d, a.m, a.uploads, a.left, a.problem
 	a.mu.Unlock()
-	fmt.Fprintf(&b, "Connected: %v, problem: %v, changes stopped: %v\n", m != nil, stopped, a.guard.Held() != nil)
+	fmt.Fprintf(&b, "Connected: %v, problem: %v, changes stopped: %v, uploads paused: %v\n", m != nil, stopped, a.guard.Held() != nil, a.guard.UploadsPaused())
 	fmt.Fprintf(&b, "Uploads: %d waiting, %d active, %d failing, %d left from before\n", u.Waiting, u.Active, u.Failing, left)
 	if m != nil {
 		fmt.Fprintf(&b, "Drive: %s, macFUSE: %v, FSKit: %v\n", m.Point, m.MacFUSE, m.FSKit)
@@ -96,6 +96,10 @@ func (a *app) reportText() string {
 	head("Connection test")
 	p, err := sshconfig.DefaultPaths()
 	for _, s := range d.Services {
+		if s.S3() {
+			fmt.Fprintf(&b, "%s: a bucket, not tested\n", s.Name)
+			continue
+		}
 		if err != nil {
 			fmt.Fprintln(&b, err)
 			break

@@ -104,9 +104,13 @@ func TestReplace(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(localOne, m.name+" "+size.name+" "+s.name+".txt"), size.old, 0o666); err != nil {
 					t.Fatal(err)
 				}
+				if m.name == "rename" { // as Explorer or a virus scanner may do
+					os.ReadDir(filepath.Join(root, "one"))
+				}
 			}
 		}
 	}
+	lastMounted.mp.VFS.FlushDirCache()
 	for _, method := range methods {
 		for _, size := range sizes {
 			for _, s := range states {

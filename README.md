@@ -20,13 +20,13 @@ Under the hood it is written in Go and embeds [rclone](https://rclone.org) as a 
 
 ## ✨ Features
 
-- **One drive for all your servers.** Each service is a folder on the same drive: `T:\hpc`, `T:\lab`. Windows shows the drive as **DriveThru (\\sshfs)**; on macOS and Linux it is a folder. It works in Office, Explorer, Finder and every other app.
+- **One drive for all your servers.** Each service is a folder on the same drive: `T:\hpc`, `T:\lab`. Windows shows the drive as **DriveThru (\\rclone)**; on macOS and Linux it is a folder. It works in Office, Explorer, Finder and every other app.
 - **Lives in the tray / menu bar.** One click to connect or disconnect; the color of the icon shows whether your files are uploaded.
 - **SSH first.** Connect to HPC clusters and Linux servers over SSH with your SSH agent, your key files or a password, with Duo-style two-factor sign-in.
 - **Bastion hosts.** Reach servers that sit behind a jump host.
 - **Signs in once.** One authenticated SSH connection carries all file traffic, so you approve a Duo push once, not for every file.
 - **Reconnects on its own.** Laptop went to sleep, Wi-Fi dropped or VPN off? DriveThru keeps trying and signs in again, with your keys or with the password you typed before (kept in memory only).
-- **Earlier versions.** Get back an old or deleted file from the snapshots of your storage system (Ceph, NetApp, ZFS and others): paste its path or browse the folders. Hidden snapshot folders such as `.snap` also open on the drive, read-only.
+- **Earlier versions.** Get back an old or deleted file from the snapshots of your storage system (Ceph, NetApp, ZFS and others): right-click it in File Explorer, paste its path or browse the folders. Look at an old version first, or restore a whole folder. Hidden snapshot folders such as `.snap` also open on the drive, read-only.
 - **Nothing left behind.** If you shut down while files are still being uploaded, you are asked whether you want to wait.
 - **Starts when you log in** (on by default, a checkbox in the menu), so your drive is waiting when you sign in.
 - **Office ready.** rclone's full VFS cache keeps the files you open on your disk, so Word, Excel and PowerPoint open, edit and save files like on a local drive.
@@ -90,7 +90,7 @@ DriveThru looks for a new release on GitHub once a day, downloads it in the back
 
 To add another server or folder, choose **Add Service…** in the menu. It appears next to the others on the same drive. Services on the same server with the same user name share one sign-in.
 
-Click the tray icon for **Open drive**, **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Change drive letter…** (Windows), **Use macFUSE** (Macs that have it), **Start when I log in**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
+Click the tray icon for **Open drive**, **Waiting uploads…**, **Pause uploads for 1 hour** (saved files wait on your computer until **Resume uploads**, for example on a hotel or phone connection), **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Advanced Config…** (with **Limit upload speed…**, and on Windows **Change drive letter…**), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
 
 The color of the icon shows what happens with your files; the first line of the menu says it in words:
 
@@ -120,9 +120,11 @@ drivethru --unattended --ssh-server login.example.edu --service-name hpc --folde
 | `--service-name` | the first part of the server name. A service with the same name is replaced. |
 | `--folder` | your home folder on the server |
 | `--drive-letter` | the letter already in use by DriveThru, else the first free one counting down from `T` |
+| `--cache-dir` | `auto`: the normal place, see *Files* below. Or the full path of a folder on this computer. |
 | `--vfs-cache-max-size` | `auto`: half of the free disk space. Or a size such as `20G`. |
 | `--vfs-cache-max-age` | `24h` |
 | `--vfs-cache-min-free-space` | `2G` |
+| `--upload-limit` | `off`: no limit. Or the fastest upload speed in MiB per second, such as `2` or `0.5`. |
 | `--no-mac-fuse` | off: on a Mac, macFUSE is used when it is installed. With this option DriveThru uses NFS. |
 
 It installs DriveThru, saves the service and starts the tray without showing any window. A DriveThru that is already running picks up the change within seconds. Run it as the user who will use the drive, not as SYSTEM. Signing in to the server can still ask for a password or a two-factor approval. For Jamf and Intune, see [Deploy on Macs](https://dirkpetersen.github.io/drivethru/deploy-macs/).
@@ -151,6 +153,8 @@ DriveThru writes its server entry in OpenSSH format to `~/.ssh/config.d/drivethr
 | SSH entry | `%USERPROFILE%\.ssh\config.d\drivethru` | `~/.ssh/config.d/drivethru` | `~/.ssh/config.d/drivethru` |
 | File cache | `%LOCALAPPDATA%\DriveThru\` | `~/Library/Caches/DriveThru/` | `~/.cache/DriveThru/` |
 | Log | `%USERPROFILE%\.local\state\drivethru\drivethru.log` | `~/.local/state/drivethru/drivethru.log` | `~/.local/state/drivethru/drivethru.log` |
+
+`--cache-dir` moves the file cache, for example when the home folder is on a network drive or has a quota: `drivethru --unattended --cache-dir /scratch/$USER/drivethru`. See [Another folder for the cache](https://dirkpetersen.github.io/drivethru/cache/#another-folder-for-the-cache).
 
 ### Cache settings
 

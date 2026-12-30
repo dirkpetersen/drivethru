@@ -6,6 +6,7 @@
 //	drivethru --unattended --ssh-server h ...  the same without questions (see --help)
 //	drivethru ssh-helper   hold the SSH logins (started on demand)
 //	drivethru ssh-exec     relay one SFTP session through the helper (rclone runs it)
+//	drivethru restore PATH show the earlier versions of PATH (File Explorer runs it)
 //	drivethru version
 package main
 
@@ -58,6 +59,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case "version", "--version":
 		fmt.Fprintf(stdout, "drivethru %s\n", versionText())
 		return 0
+	case "restore":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "usage: drivethru restore PATH")
+			return 2
+		}
+		return runRestore(ctx, args[1])
 	case "ssh-helper":
 		if len(args) > 1 && args[1] == sshx.TiedArg {
 			ctx = sshx.UntilEOF(ctx, stdin)

@@ -17,9 +17,11 @@ drivethru-windows-amd64.exe --unattended --ssh-server login.example.edu --servic
 | `--folder` | The home folder on the server |
 | `--drive-letter` | The letter DriveThru already uses, otherwise the first free one counting down from `T` |
 | `--no-mac-fuse` | Off: on a Mac with [macFUSE](how-it-works.md#macfuse), DriveThru uses it. With this option it uses NFS, also when macFUSE is installed later. `--no-mac-fuse=false` turns macFUSE on again. |
+| `--cache-dir` | `auto`: [the normal place](cache.md#where-things-are) |
 | `--vfs-cache-max-size` | `auto`: half of the free disk space |
 | `--vfs-cache-max-age` | `24h` |
 | `--vfs-cache-min-free-space` | `2G` |
+| `--upload-limit` | `off`: no limit. Or the [fastest speed for uploads](#upload-speed), for example `2` for 2 MiB per second. |
 
 Run it once per service to set up several. A DriveThru that is already running picks up the change within seconds. Without `--ssh-server`, it only installs the new file and keeps the services.
 
@@ -27,7 +29,7 @@ Without `--unattended`, the same options fill in the setup questions.
 
 ### Cache
 
-The three cache options have the names and the notation of [rclone mount](https://rclone.org/commands/rclone_mount/), which explains them in detail under [VFS File Caching](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
+`--cache-dir` puts the cache in [another folder](cache.md#another-folder-for-the-cache). The other three cache options have the names and the notation of [rclone mount](https://rclone.org/commands/rclone_mount/), which explains them in detail under [VFS File Caching](https://rclone.org/commands/rclone_mount/#vfs-file-caching):
 
 ```powershell
 drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-max-age 7d --vfs-cache-min-free-space 5G
@@ -38,6 +40,18 @@ drivethru-windows-amd64.exe --unattended --vfs-cache-max-size 20G --vfs-cache-ma
 - `--vfs-cache-min-free-space` is the disk space that the cache leaves free.
 
 A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values are kept until you set them again; `auto` goes back to the default.
+
+### Upload speed
+
+`--upload-limit` sets the fastest speed for all uploads together, so that they leave room for other programs on a slow connection:
+
+```powershell
+drivethru-windows-amd64.exe --unattended --upload-limit 2
+```
+
+A number is in MiB per second (`2`, `0.5`); `500K` is 500 KiB per second. The lowest limit is `1K`. The value is kept until you set it again; `off` takes the limit away. Opening files is not slowed down. The user can change the limit in the menu, under **Advanced Config…**, **Limit upload speed…** There is no option to [pause uploads](using.md#pause-uploads): a pause is the user's, and it ends after one hour or when DriveThru quits.
+
+This is DriveThru's own limit, not rclone's `--bwlimit`.
 
 ### Other rclone options
 

@@ -1,9 +1,30 @@
 # Release notes
 
-## Next version
+## v1.3.0
+
+**New**
+
+- **File Explorer:** right-click a file or folder on the drive to [restore an earlier version](restore.md#get-a-file-back). On Windows 11 the entry is under *Show more options*.
+- **[Restore a whole folder](restore.md#get-a-whole-folder-back)** from a snapshot: as a new folder, only the files that are missing, or into Downloads. It never replaces a file.
+- **Look before you restore:** open an earlier version as a read-only copy, or open a snapshot in File Explorer from the same window.
+- **[Waiting uploads…](using.md#files-that-wait-for-their-upload)** in the menu shows which files are not on the server yet, why an upload failed, and can try again at once.
+- **[Clear cache…](cache.md#clear-the-cache)** in the menu removes the copies on this computer that are also on the server.
+- **[Pause uploads](using.md#pause-uploads)** in the menu keeps saved files on your computer until you choose **Resume uploads**, for one hour at most, and **Limit upload speed…** under **Advanced Config…** (or `--upload-limit`) makes uploads slower. Both help on a hotel or phone connection.
+- `--cache-dir` puts the [cache in another folder](cache.md#another-folder-for-the-cache), for example when your home folder is on a network drive or has a quota.
+
+**Changed**
+
+- The message and the [documentation](cache.md#your-home-directory) now explain why new files are refused in the home directory, and where to put them instead.
+- **Change drive letter…** is now in the menu under **Advanced Config…**
+- On Windows, files that start with `~`, such as the temporary files of Microsoft Office, are [hidden](cache.md#hidden-files).
+- The window of [Restore earlier version…](restore.md#get-a-file-back) on Windows shows all files of a folder, not only those with an earlier version, and says how many snapshots have the folder. It lists only the snapshots in which a file is different.
+- Windows shows the drive as **DriveThru (\\\\rclone)**, not *(\\\\sshfs)*. The drive letter stays the same. Shortcuts and links that begin with `\\sshfs\DriveThru` stop working: use the drive letter, or `\\rclone\DriveThru`.
 
 **Fixed**
 
+- A file could show its old size for up to a minute after it was uploaded, when a program had kept it open for some minutes before writing. A program that opened the file in that minute got a cut or wrong copy, and saving that copy damaged the file on the server. DriveThru now knows the new file as soon as the upload ends.
+- Moving a file or folder from a service on one server to a service on another server could move a different file: the one with the same path on the other server. DriveThru now copies the file to the other server and then deletes the old one. On a Mac without macFUSE such a move gives an error: copy instead.
+- On Windows, choosing **Restore earlier version…** again while its window was behind others seemed to do nothing. Now the window comes to the front.
 - When DriveThru connected again while the last connection was still cleaning up, the drive could come back without its cache. Programs could then not save as usual, and saved files that waited for their upload stayed on the computer. DriveThru now waits until the cache works, and says so when it does not.
 - On a Mac, connecting could fail with *helper login: ... socket is not connected* when the process that holds your sign-in was just ending. DriveThru now starts a new one.
 - On a Mac, a program that opens a file in a [snapshot](restore.md#open-the-snapshots-in-the-drive) for writing is now refused at once, not only when it saves.
