@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  <script>
+    // The version next to the repository name comes from GitHub. The theme asks
+    // only once per tab, so an old tab would show an old version for days.
+    // Forget the answer after an hour, before the theme's script reads it.
+    // (Not each time: GitHub allows 60 questions an hour per address.)
+    try {
+      const asked = Number(sessionStorage.getItem("drivethru.asked"))
+      if (!(Date.now() - asked < 3600e3)) {
+        for (const key of Object.keys(sessionStorage))
+          if (key.endsWith("__source")) sessionStorage.removeItem(key)
+        sessionStorage.setItem("drivethru.asked", Date.now())
+      }
+    } catch {} // the browser does not store anything
+  </script>
+{% endblock %}

@@ -40,6 +40,7 @@ nav = [
 ]
 
 [project.theme]
+custom_dir = "overrides"
 logo = "images/icon-blue.png"
 favicon = "images/icon-blue.png"
 features = [
