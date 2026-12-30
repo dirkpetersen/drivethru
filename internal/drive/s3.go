@@ -264,6 +264,9 @@ func (f *guardedFs) putS3(ctx context.Context, in io.Reader, src rfs.ObjectInfo,
 	}
 	o, err := f.Fs.Put(ctx, in, src, options...)
 	f.why.note(name, err)
+	if err == nil {
+		f.fresh.ended(name, o)
+	}
 	return f.object(o), err
 }
 
@@ -281,7 +284,7 @@ func (i s3Info) Features() *rfs.Features {
 // ModTime of a file in a bucket is in whole seconds: some answers of the
 // server have no more, and the cache would see a change.
 func (o *guardedObject) ModTime(ctx context.Context) time.Time {
-	t := o.Object.ModTime(ctx)
+	t := o.cur().ModTime(ctx)
 	if o.f.inS3(o.Remote()) {
 		return t.Truncate(time.Second)
 	}
@@ -293,5 +296,5 @@ func (o *guardedObject) SetModTime(ctx context.Context, t time.Time) error {
 	if o.f.inS3(o.Remote()) {
 		return rfs.ErrorCantSetModTime
 	}
-	return o.Object.SetModTime(ctx, t)
+	return o.cur().SetModTime(ctx, t)
 }

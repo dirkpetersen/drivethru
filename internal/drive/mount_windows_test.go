@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,13 +26,14 @@ var (
 	wrapServer  func(string) cephFs // for TestSnapshotFolders
 )
 
-// testShare gives the drive of this test its own share name, and waits until
-// no other test process uses it: Windows has a share name only once. The lock
-// goes away with the process.
-func testShare(t *testing.T) {
+// testShare gives the drive of this test a share name of its own: Windows
+// has a share name only once, and the user's DriveThru may be running. Other
+// test processes wait until mounted is called, so that two of them do not
+// choose the same free drive letter. The lock goes away with the process.
+func testShare(t *testing.T) (mounted func()) {
 	t.Helper()
-	share = `\\rclone\DriveThruTest`
-	name, err := windows.UTF16PtrFromString(filepath.Join(os.TempDir(), "drivethru-test-drive.lock"))
+	share = `\\rclone\DriveThruTest` + strconv.Itoa(os.Getpid())
+	name, err := windows.UTF16PtrFromString(filepath.Join(os.TempDir(), "drivethru-test-letter.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +45,9 @@ func testShare(t *testing.T) {
 		windows.CloseHandle(h)
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { windows.CloseHandle(h) })
+	mounted = sync.OnceFunc(func() { windows.CloseHandle(h) })
+	t.Cleanup(mounted)
+	return mounted
 }
 
 // mountLocal shows two temporary local folders as the services one and two,
@@ -55,7 +60,7 @@ func mountRule(t *testing.T, r *homeRule) string {
 		t.Skip("WinFsp is not installed")
 	}
 	t.Setenv("LocalAppData", t.TempDir()) // the VFS cache; not the user's own
-	testShare(t)
+	mounted := testShare(t)
 	if err := initRclone(); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +99,7 @@ func mountRule(t *testing.T, r *homeRule) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mounted()
 	lastMounted = m
 	t.Cleanup(func() {
 		if m != lastMounted {

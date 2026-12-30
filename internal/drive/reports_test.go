@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	rfs "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/configstruct"
 	"github.com/rclone/rclone/vfs"
 	"github.com/rclone/rclone/vfs/vfscommon"
@@ -19,6 +20,12 @@ import (
 // newTestDrive is a drive without a mount for the folder server, with
 // DriveThru's settings.
 func newTestDrive(t *testing.T, server string) (*vfs.VFS, *guardedFs) {
+	t.Helper()
+	return newTestDriveOn(t, server, func(f rfs.Fs) rfs.Fs { return f })
+}
+
+// newTestDriveOn is newTestDrive with around in front of the server.
+func newTestDriveOn(t *testing.T, server string, around func(rfs.Fs) rfs.Fs) (*vfs.VFS, *guardedFs) {
 	t.Helper()
 	if err := initRclone(); err != nil {
 		t.Fatal(err)
@@ -35,7 +42,7 @@ func newTestDrive(t *testing.T, server string) (*vfs.VFS, *guardedFs) {
 	if err := configstruct.Set(defaults(vfscommon.OptionsInfo, CacheLimits{}.settings()), &opt); err != nil {
 		t.Fatal(err)
 	}
-	w := g.wrap(f)
+	w := g.wrap(around(f))
 	v := vfs.New(context.Background(), w, &opt)
 	for try := 0; v.Opt.CacheMode == vfscommon.CacheModeOff && try < cacheTries; try++ { // as mountCached
 		v.Shutdown()
@@ -225,6 +232,61 @@ func TestReport10231(t *testing.T) {
 	close(stop)
 	wg.Wait()
 	sameOnServer(t, filepath.Join(server, "f"), want)
+}
+
+// TestUploadAfterFolderForgotten: rclone forgets a folder that nobody looked
+// at for a while, also when a program has a file in it open and has not
+// written yet. The upload then tells only the forgotten folder about the new
+// file, and the drive shows the old size until it reads the folder again. A
+// program that opens the file meanwhile gets a cut copy, and its save puts
+// that on the server (seen with TestReport10231, about once in 100 runs when
+// the computer is busy).
+func TestUploadAfterFolderForgotten(t *testing.T) {
+	server := t.TempDir()
+	file := filepath.Join(server, "f")
+	os.WriteFile(file, []byte("start\n"), 0o666)
+	v, w := newTestDrive(t, server)
+	appendLine := func(c byte, between func()) []byte {
+		t.Helper()
+		line := bytes.Repeat([]byte{c}, 5000)
+		h, err := open(v, "one/f", os.O_WRONLY|os.O_APPEND)
+		if err != nil {
+			t.Fatal(err)
+		}
+		between()
+		if _, err := h.Write(line); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Close(); err != nil {
+			t.Error(err)
+		}
+		return line
+	}
+	want := append([]byte("start\n"), appendLine('a', func() {
+		v.FlushDirCache() // as rclone does by itself after 2 minutes
+		if _, err := v.ReadDir("one"); err != nil {
+			t.Fatal(err)
+		}
+	})...)
+	waitUploads(v, w)
+	sameOnServer(t, file, want)
+	if n, err := v.Stat("one/f"); err != nil || n.Size() != int64(len(want)) {
+		t.Errorf("the file has %d bytes on the drive (%v), want %d", n.Size(), err, len(want))
+	}
+	if got, err := v.ReadFile("one/f"); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("a program reads %d bytes (%v), want %d", len(got), err, len(want))
+	}
+	want = append(want, appendLine('b', func() {})...)
+	waitUploads(v, w)
+	sameOnServer(t, file, want)
+
+	// What another computer stores later is not hidden by this.
+	other := []byte("from another computer")
+	os.WriteFile(file, other, 0o666)
+	v.FlushDirCache()
+	if got, err := v.ReadFile("one/f"); err != nil || !bytes.Equal(got, other) {
+		t.Errorf("after a change on the server a program reads %d bytes (%v), want %d", len(got), err, len(other))
+	}
 }
 
 // A file is cut by its name while it waits for its upload.

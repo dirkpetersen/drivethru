@@ -19,6 +19,7 @@ import (
 
 	rfs "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
+	"github.com/rclone/rclone/fs/hash"
 	"github.com/rclone/rclone/lib/encoder"
 )
 
@@ -178,6 +179,7 @@ type guardedFs struct {
 	why      reasons
 	servers  map[string]string // the ssh alias of each service, or "s3 " and its name
 	buckets  map[string]bool   // see wrapMixed
+	fresh    fresh
 }
 
 var errApart = errors.New("the new name is on another server")
@@ -239,6 +241,9 @@ func (g *Guard) wrapMixed(f rfs.Fs, buckets map[string]bool) *guardedFs {
 			o, err := move(ctx, unguarded(src), remote)
 			if partial.MatchString(src.Remote()) { // the end of an upload
 				w.why.note(remote, err)
+				if err == nil {
+					w.fresh.ended(remote, o)
+				}
 			}
 			return w.object(o), err
 		}
@@ -402,6 +407,9 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 	}
 	o, err := f.Fs.Put(ctx, counter{in, &f.sent}, src, options...)
 	f.why.note(src.Remote(), err)
+	if err == nil && !partial.MatchString(src.Remote()) { // else Move ends the upload
+		f.fresh.ended(src.Remote(), o)
+	}
 	return f.object(o), err
 }
 
@@ -420,15 +428,20 @@ func (f *guardedFs) Rmdir(ctx context.Context, dir string) error {
 }
 
 func (f *guardedFs) NewObject(ctx context.Context, remote string) (rfs.Object, error) {
+	asked := f.fresh.now()
 	o, err := f.Fs.NewObject(ctx, remote)
-	return f.object(o), err
+	if o == nil {
+		return nil, err
+	}
+	return &guardedObject{Object: o, f: f, seq: asked}, err
 }
 
 func (f *guardedFs) List(ctx context.Context, dir string) (rfs.DirEntries, error) {
+	asked := f.fresh.now()
 	entries, err := f.Fs.List(ctx, dir)
 	for i, e := range entries {
 		if o, ok := e.(rfs.Object); ok {
-			entries[i] = f.object(o)
+			entries[i] = &guardedObject{Object: o, f: f, seq: asked}
 		}
 	}
 	if err == nil {
@@ -439,20 +452,33 @@ func (f *guardedFs) List(ctx context.Context, dir string) (rfs.DirEntries, error
 
 // guardedObject is a file of a guardedFs.
 type guardedObject struct {
-	rfs.Object
-	f *guardedFs
+	rfs.Object // use cur, not this
+	f          *guardedFs
+	seq        uint64 // fresh.now when the server was asked
+}
+
+func (o *guardedObject) Size() int64    { return o.cur().Size() }
+func (o *guardedObject) Storable() bool { return o.cur().Storable() }
+func (o *guardedObject) String() string { return o.cur().String() }
+
+func (o *guardedObject) Hash(ctx context.Context, t hash.Type) (string, error) {
+	return o.cur().Hash(ctx, t)
+}
+
+func (o *guardedObject) Open(ctx context.Context, options ...rfs.OpenOption) (io.ReadCloser, error) {
+	return o.cur().Open(ctx, options...)
 }
 
 func (f *guardedFs) object(o rfs.Object) rfs.Object {
 	if o == nil {
 		return nil
 	}
-	return &guardedObject{o, f}
+	return &guardedObject{Object: o, f: f, seq: f.fresh.now()}
 }
 
 func unguarded(o rfs.Object) rfs.Object {
 	if g, ok := o.(*guardedObject); ok {
-		return g.Object
+		return g.cur()
 	}
 	return o
 }
@@ -464,14 +490,14 @@ func (o *guardedObject) Fs() rfs.Info {
 	return o.f
 }
 
-func (o *guardedObject) UnWrap() rfs.Object { return o.Object }
+func (o *guardedObject) UnWrap() rfs.Object { return o.cur() }
 
 func (o *guardedObject) Update(ctx context.Context, in io.Reader, src rfs.ObjectInfo, options ...rfs.OpenOption) error {
 	in, err := o.f.admit(ctx, in, src)
 	if err != nil {
 		return err
 	}
-	err = o.Object.Update(ctx, counter{in, &o.f.sent}, src, options...)
+	err = o.cur().Update(ctx, counter{in, &o.f.sent}, src, options...)
 	o.f.why.note(src.Remote(), err)
 	return err
 }
@@ -483,5 +509,5 @@ func (o *guardedObject) Remove(ctx context.Context) error {
 	if err := o.f.check(o.Remote()); err != nil {
 		return err
 	}
-	return o.Object.Remove(ctx)
+	return o.cur().Remove(ctx)
 }

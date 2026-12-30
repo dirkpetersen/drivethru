@@ -20,15 +20,15 @@ func TestBucketDrive(t *testing.T) {
 	}
 	s := startS3(t)
 	t.Setenv("LocalAppData", t.TempDir()) // the cache; not the user's own
-	testShare(t)
 	g, err := NewGuard(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Drive{Letter: FreeLetter()}
 	connect := func() (*Mounted, string) {
 		t.Helper()
-		m, err := Mount(context.Background(), d, g, []Service{
+		mounted := testShare(t)
+		defer mounted()
+		m, err := Mount(context.Background(), Drive{Letter: FreeLetter()}, g, []Service{
 			{Name: "lab", Bucket: "lab-data", Profile: s.profile.Name},
 			{Name: "gone", Bucket: "x", Profile: "no-such-profile"},
 		}, nil)
