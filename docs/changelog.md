@@ -15,6 +15,7 @@
 
 **Fixed**
 
+- **Saved changes could be lost or damaged** when another program, such as a virus scanner or a preview, had the same file open at that moment. This is a problem in rclone that DriveThru now [prevents](cache.md#saving-while-another-program-reads). It is in all earlier versions of DriveThru: please upgrade.
 - On Linux without the package `fuse3`, DriveThru now says what is missing. The documentation lists [the packages that Linux needs](install.md#linux-packages).
 
 **Good to know**

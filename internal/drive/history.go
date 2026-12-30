@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
+	"github.com/rclone/rclone/vfs"
 )
 
 // History finds earlier versions of files in the snapshots that the storage
@@ -254,7 +255,10 @@ func (m *Mounted) Store(from, name string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := m.mp.VFS.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
+	const flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	out, err := openFile(m.mp.VFS, name, flags, func() (vfs.Handle, error) {
+		return m.mp.VFS.OpenFile(name, flags, 0o666)
+	})
 	if err != nil {
 		return err
 	}

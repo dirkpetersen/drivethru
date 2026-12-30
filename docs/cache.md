@@ -48,6 +48,18 @@ On Windows, files and folders whose names start with a dot, such as `.bashrc` an
 
 Windows does not let some programs save over a hidden file, on any disk. If a program says *Access is denied* for such a file, save it with another editor.
 
+## Saving while another program reads
+
+Virus scanners, search and preview windows open files while you save them. With rclone 1.76.1 alone that can damage or lose what you saved, without an error. DriveThru prevents the cases that we know of:
+
+- A new file that a program renames over the old one keeps its content, also when the old file is still open.
+- Nothing is written to a file at the moment another program opens it in the cache.
+- A part of a file that is still being downloaded for another program is not overwritten until it is there, so old content cannot replace new content.
+- When the cache does not keep what a program writes, the program gets an error.
+- A folder cannot be renamed while a file in it is open for writing.
+
+Every version is tested with thousands of saves by several programs at once, and every byte on the server is compared. One thing DriveThru does not check: when two people change the same file at the same time, the last one to save wins.
+
 ## Permissions on the server
 
 New files are for you and your group, not for others: umask `007`, which gives `660` for files and `770` for folders. DriveThru sets this on the server. If a server does not allow it, the server's own umask applies.
@@ -61,6 +73,7 @@ DriveThru uses rclone's [VFS cache](https://rclone.org/commands/rclone_mount/#vf
 | `vfs-cache-mode` | `full` | Office opens files for reading and writing at once and saves through a temporary file and a rename. |
 | `vfs-write-back` | `5s` | Saves go to the server 5 seconds after the file is closed. |
 | `vfs-read-ahead` | `16Mi` | Reads ahead when a file is read in order. |
+| `vfs-handle-caching` | `0` | A file is closed as soon as the last program closes it, which makes [saving over it](#saving-while-another-program-reads) safer. |
 | `vfs-cache-max-age` | `24h` | Files you used today stay cached. |
 | `vfs-cache-max-size` | half of the free disk space | See [Size of the cache](#size-of-the-cache). |
 | `vfs-cache-min-free-space` | `2Gi` | Keeps your disk from filling up. |

@@ -38,6 +38,9 @@ import (
 //     of the free disk space (autoCacheSize); 10 GiB is for when that is unknown.
 //     The user can set all three (CacheLimits).
 //   - vfs_write_back 5s: saves go to the server 5 s after the file is closed.
+//   - vfs_handle_caching 0: with rclone's default a file stays open for 5 s
+//     after a program closed it, and on Windows a file that is saved by a
+//     rename in that time ends up empty (see renameFile).
 //   - Windows network_mode with volname \\sshfs\DriveThru: Explorer treats the
 //     drive as a network drive (no thumbnails of large remote files).
 var vfsSettings = map[string]string{
@@ -49,6 +52,7 @@ var vfsSettings = map[string]string{
 	"vfs_cache_min_free_space": "2Gi",
 	"vfs_write_back":           "5s",
 	"vfs_read_ahead":           "16Mi",
+	"vfs_handle_caching":       "0",
 	"umask":                    "007", // as sshx.Exec sets on the server: nothing for others
 }
 

@@ -5,7 +5,9 @@ package drive
 import (
 	"errors"
 	"fmt"
+	"os"
 	"sync"
+	"syscall"
 
 	"github.com/rclone/rclone/cmd/cmount" // needs -tags cmount
 	"github.com/rclone/rclone/cmd/mountlib"
@@ -19,6 +21,7 @@ type fuseFS struct {
 	*cmount.FS
 	r     *homeRule
 	open  *openFiles
+	using sync.Map // *access by handle
 	ready chan struct{}
 	gone  chan struct{}
 	once  sync.Once
@@ -32,18 +35,66 @@ func (f *fuseFS) CreateEx(name string, mode uint32, fi *fuse.FileInfo_t) int {
 		fi.Fh = ^uint64(0)
 		return -fuse.EACCES
 	}
-	errc := f.FS.CreateEx(name, mode, fi)
-	if errc == 0 {
-		f.open.add(fi.Fh, name)
-	}
-	return errc
+	return f.opened(name, fi, os.O_CREATE, func() int { return f.FS.CreateEx(name, mode, fi) })
 }
 
 func (f *fuseFS) OpenEx(name string, fi *fuse.FileInfo_t) int {
-	errc := f.FS.OpenEx(name, fi)
-	if errc == 0 && fi.Flags&fuse.O_ACCMODE != fuse.O_RDONLY {
-		f.open.add(fi.Fh, name)
+	flags := 0
+	if fi.Flags&fuse.O_TRUNC != 0 {
+		flags = os.O_TRUNC
 	}
+	return f.opened(name, fi, flags, func() int { return f.FS.OpenEx(name, fi) })
+}
+
+func (f *fuseFS) opened(name string, fi *fuse.FileInfo_t, flags int, do func() int) (errc int) {
+	opening(f.VFS, name, flags, func() {
+		if errc = do(); errc != 0 {
+			return
+		}
+		if n, err := f.VFS.Stat(cleanName(name)); err == nil {
+			f.using.Store(fi.Fh, newAccess(f.VFS, n))
+		}
+		if flags&os.O_CREATE != 0 || fi.Flags&fuse.O_ACCMODE != fuse.O_RDONLY {
+			f.open.add(fi.Fh, name)
+		}
+	})
+	return errc
+}
+
+func (f *fuseFS) access(fh uint64) *access {
+	if a, ok := f.using.Load(fh); ok {
+		return a.(*access)
+	}
+	return newAccess(f.VFS, nil)
+}
+
+func (f *fuseFS) Read(name string, b []byte, off int64, fh uint64) (n int) {
+	f.access(fh).read(func() bool {
+		// An empty file has nothing to open, and rclone returns 0 for its end.
+		node, err := f.VFS.Stat(cleanName(name))
+		return err == nil && node.Size() > 0 && f.FS.Read(name, nil, 0, fh) == 0
+	}, func() { n = f.FS.Read(name, b, off, fh) })
+	return n
+}
+
+func (f *fuseFS) Write(name string, b []byte, off int64, fh uint64) (n int) {
+	write := func(b []byte) func() error {
+		return func() error {
+			if n = f.FS.Write(name, b, off, fh); n < 0 {
+				return syscall.EIO // n says more
+			}
+			return nil
+		}
+	}
+	err := f.access(fh).write(func() int64 { return off }, len(b), write(nil), write(b))
+	if n >= 0 && err != nil {
+		return -fuse.EIO
+	}
+	return n
+}
+
+func (f *fuseFS) Truncate(name string, size int64, fh uint64) (errc int) {
+	namesOf(f.VFS).alone(func() { errc = f.FS.Truncate(name, size, fh) })
 	return errc
 }
 
@@ -53,6 +104,7 @@ func (f *fuseFS) Open(name string, flags int) (int, uint64) {
 }
 
 func (f *fuseFS) Release(name string, fh uint64) int {
+	f.using.Delete(fh)
 	errc := f.FS.Release(name, fh)
 	f.open.remove(fh) // after it is in the upload queue
 	return errc
@@ -81,7 +133,11 @@ func (f *fuseFS) Rename(from, to string) int {
 	if !f.r.rename(from, to) {
 		return -fuse.EACCES
 	}
-	errc := f.FS.Rename(from, to)
+	if f.open.below(from) { // rclone would lose what is written there
+		return -fuse.EBUSY
+	}
+	errc := result(func(do func() error) error { return renameFile(f.VFS, from, to, do) },
+		func() int { return f.FS.Rename(from, to) })
 	if errc == 0 {
 		f.open.rename(from, to)
 	}
@@ -90,7 +146,23 @@ func (f *fuseFS) Rename(from, to string) int {
 
 func (f *fuseFS) Unlink(name string) int {
 	f.r.remove(name)
-	return f.FS.Unlink(name)
+	return result(func(do func() error) error { return removeFile(f.VFS, name, do) },
+		func() int { return f.FS.Unlink(name) })
+}
+
+// result runs do inside around and returns the error number of either.
+func result(around func(func() error) error, do func() int) int {
+	errc := 0
+	err := around(func() error {
+		if errc = do(); errc != 0 {
+			return syscall.EIO // errc says more
+		}
+		return nil
+	})
+	if errc == 0 && err != nil {
+		return -fuse.EIO
+	}
+	return errc
 }
 
 // newHost prepares v for mounting, like rclone's cmount, but with r.

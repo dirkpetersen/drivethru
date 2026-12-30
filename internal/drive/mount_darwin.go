@@ -22,20 +22,40 @@ func init() { mountFn = macMount }
 type macFS struct {
 	*nfs.FS
 	r *homeRule
+	v *vfs.VFS
 }
 
 func (f macFS) Create(name string) (billy.File, error) {
 	if !f.r.create(name) {
 		return nil, os.ErrPermission
 	}
-	return f.FS.Create(name)
+	return f.open(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC, func() (billy.File, error) { return f.FS.Create(name) })
 }
 
 func (f macFS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, error) {
 	if flag&os.O_CREATE != 0 && !f.r.create(name) {
 		return nil, os.ErrPermission
 	}
-	return f.FS.OpenFile(name, flag, perm)
+	return f.open(name, flag, func() (billy.File, error) { return f.FS.OpenFile(name, flag, perm) })
+}
+
+func (f macFS) Open(name string) (billy.File, error) {
+	return f.open(name, os.O_RDONLY, func() (billy.File, error) { return f.FS.Open(name) })
+}
+
+func (f macFS) open(name string, flags int, do func() (billy.File, error)) (billy.File, error) {
+	return openFile(f.v, name, flags, func() (vfs.Handle, error) {
+		b, err := do()
+		if err != nil {
+			return nil, err
+		}
+		h, ok := b.(vfs.Handle)
+		if !ok {
+			b.Close()
+			return nil, os.ErrInvalid
+		}
+		return h, nil
+	})
 }
 
 func (f macFS) MkdirAll(name string, perm os.FileMode) error {
@@ -56,12 +76,12 @@ func (f macFS) Rename(from, to string) error {
 	if !f.r.rename(from, to) {
 		return os.ErrPermission
 	}
-	return f.FS.Rename(from, to)
+	return renameFile(f.v, from, to, func() error { return f.FS.Rename(from, to) })
 }
 
 func (f macFS) Remove(name string) error {
 	f.r.remove(name)
-	return f.FS.Remove(name)
+	return removeFile(f.v, name, func() error { return f.FS.Remove(name) })
 }
 
 // macHandler gives the NFS server macFS where rclone's handler has its own
@@ -69,11 +89,12 @@ func (f macFS) Remove(name string) error {
 type macHandler struct {
 	gonfs.Handler
 	r *homeRule
+	v *vfs.VFS
 }
 
 func (h macHandler) wrap(f billy.Filesystem) billy.Filesystem {
 	if n, ok := f.(*nfs.FS); ok {
-		return macFS{n, h.r}
+		return macFS{n, h.r, h.v}
 	}
 	return f
 }
@@ -122,7 +143,7 @@ func macMount(r *homeRule) mountlib.MountFn {
 			return nil, nil, "", err
 		}
 		ended := make(chan error, 2)
-		go func() { ended <- gonfs.Serve(l, macHandler{h, r}) }()
+		go func() { ended <- gonfs.Serve(l, macHandler{h, r, v}) }()
 		_, port, err := net.SplitHostPort(l.Addr().String())
 		if err != nil {
 			l.Close()
