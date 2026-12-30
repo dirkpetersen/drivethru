@@ -90,7 +90,7 @@ DriveThru looks for a new release on GitHub once a day, downloads it in the back
 
 To add another server or folder, choose **Add Service…** in the menu. It appears next to the others on the same drive. Services on the same server with the same user name share one sign-in.
 
-Click the tray icon for **Open drive**, **Waiting uploads…**, **Pause uploads** (saved files wait on your computer until **Resume uploads**, for example on a hotel or phone connection), **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Advanced Config…** (with **Limit upload speed…**, and on Windows **Change drive letter…**), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
+Click the tray icon for **Open drive**, **Waiting uploads…**, **Pause uploads for 1 hour** (saved files wait on your computer until **Resume uploads**, for example on a hotel or phone connection), **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Advanced Config…** (with **Limit upload speed…**, and on Windows **Change drive letter…**), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
 
 The color of the icon shows what happens with your files; the first line of the menu says it in words:
 

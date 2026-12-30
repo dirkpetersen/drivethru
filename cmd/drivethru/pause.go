@@ -1,16 +1,77 @@
 package main
 
 import (
+	"sync"
+	"time"
+
 	"github.com/dirkpetersen/drivethru/internal/dialog"
 	"github.com/dirkpetersen/drivethru/internal/drive"
 	"github.com/dirkpetersen/drivethru/internal/icon"
 )
 
-// pauseUploads is "Pause uploads" and "Resume uploads" in the menu. The pause
-// is only in memory (drive.Guard), so it ends when DriveThru quits.
-func (a *app) pauseUploads() {
-	a.guard.PauseUploads(!a.guard.UploadsPaused())
+// pauseFor is how long a pause lasts when the user does not end it (owner,
+// 2026-12-30). During a pause the server can be without a document that a
+// program replaced, because renames and deletes are not held back: the only
+// copy is then on this computer. So a forgotten pause must not last.
+var pauseFor = time.Hour
+
+// pauseEnd ends a pause by itself after pauseFor.
+var pauseEnd struct {
+	mu sync.Mutex
+	t  *time.Timer
+}
+
+// endPauseAfter calls over when a pause that begins now (on) has lasted
+// pauseFor, unless it is called again before.
+func endPauseAfter(on bool, over func()) {
+	pauseEnd.mu.Lock()
+	defer pauseEnd.mu.Unlock()
+	if pauseEnd.t != nil {
+		pauseEnd.t.Stop()
+		pauseEnd.t = nil
+	}
+	if on {
+		pauseEnd.t = time.AfterFunc(pauseFor, over)
+	}
+}
+
+// pauseUploads is "Pause uploads for 1 hour" and "Resume uploads" in the
+// menu. The pause is only in memory (drive.Guard), so it ends when DriveThru
+// quits.
+func (a *app) pauseUploads() { a.setPause(!a.guard.UploadsPaused()) }
+
+func (a *app) setPause(on bool) {
+	a.guard.PauseUploads(on)
+	endPauseAfter(on, a.pauseOver)
 	a.showServices() // the menu item gets its other name
+}
+
+// pauseOver ends a pause that the user did not end, and says so when files
+// waited.
+func (a *app) pauseOver() {
+	if !a.guard.UploadsPaused() {
+		return
+	}
+	a.mu.Lock()
+	m := a.m
+	a.mu.Unlock()
+	n := 0
+	if m != nil {
+		n = len(m.Queue())
+	}
+	a.setPause(false)
+	if n > 0 {
+		go dialog.Info(a.ctx, title, pauseOverText(n))
+	}
+}
+
+func pauseOverText(files int) string {
+	is := " is"
+	if files != 1 {
+		is = " are"
+	}
+	return "The pause of the uploads ended by itself after 1 hour. " + countOf(files, "saved file") + is + " uploading now.\n\n" +
+		"A pause is short on purpose: while it lasts, the only copy of a document that you edit can be on this computer. Choose \"Pause uploads for 1 hour\" again if you need more time."
 }
 
 // pausedIdle is the status text during a pause while no file waits.
@@ -56,8 +117,7 @@ func (a *app) uploadFirst(quitting bool) bool {
 		return false // closed: stay connected
 	}
 	if i == 0 {
-		a.guard.PauseUploads(false)
-		a.showServices()
+		a.setPause(false)
 	}
 	return true
 }

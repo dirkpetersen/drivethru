@@ -25,17 +25,17 @@ A copy of each of these files is safe on your computer, also when you disconnect
 
 ## Pause uploads
 
-On a slow or expensive connection, for example in a hotel or over your phone, choose **Pause uploads** in the menu. You can go on working: files that you save stay on your computer and wait. Opening files still works. An upload that is already running finishes.
+On a slow or expensive connection, for example in a hotel or over your phone, choose **Pause uploads for 1 hour** in the menu. You can go on working: files that you save stay on your computer and wait. Opening files still works. An upload that is already running finishes.
 
-The first line of the menu says *Uploads paused* and how many files wait, and the icon is orange while files wait. **Waiting uploads…** lists them as *Paused*. Choose **Resume uploads** to upload them.
+The first line of the menu says *Uploads paused* and how many files wait, and the icon is orange while files wait. **Waiting uploads…** lists them as *Paused*. Choose **Resume uploads** to upload them. After one hour the pause ends by itself, and DriveThru tells you when files waited; pause again if you need more time.
 
 - If you disconnect or quit during a pause while files wait, DriveThru asks whether to upload them first. If you choose not to, they stay on your computer and are uploaded later.
 - The pause ends when DriveThru quits, so no file is forgotten: after the next start, the files that wait are uploaded.
 - When you shut down the computer during a pause, DriveThru does not ask you to wait for the paused files.
 - Nobody else sees your changes until they are uploaded. Do not open the same files on another computer before that.
 
-!!! warning "Do not pause for longer than you need"
-    A pause holds back only the content of saved files. Renaming and deleting still happen on the server at once. Programs such as Word replace a document when they save. So during a pause the server can be without a document that you edited: the only copy of it is on your computer until you resume.
+!!! warning "Why a pause ends after one hour"
+    A pause holds back only the content of saved files. Renaming and deleting still happen on the server at once. Programs such as Word replace a document when they save. So during a pause the server can be without a document that you edited: the only copy of it is on your computer until the pause ends. So resume as soon as you can.
 
 To make uploads slower but not stop them, choose **Advanced Config…**, then **Limit upload speed…**, and type the fastest speed in MiB per second, for example `2` or `0.5`. Empty means no limit. The limit is for all uploads together and stays until you change it. Opening files is not slowed down.
 
@@ -58,7 +58,7 @@ If you wait, shut down again when the icon is blue. If you go on, no saved file 
 | **Connect** / **Disconnect** | Shows or removes the drive. Disconnecting waits up to a minute for uploads, not for files that are only being read. |
 | **Open drive** | Opens the drive in the file manager. |
 | **Waiting uploads…** | Shows the saved files that are [not on the server yet](#files-that-wait-for-their-upload). |
-| **Pause uploads** / **Resume uploads** | Keeps saved files on this computer [until you resume](#pause-uploads), for example on a slow connection. |
+| **Pause uploads for 1 hour** / **Resume uploads** | Keeps saved files on this computer [until you resume](#pause-uploads), for example on a slow connection. |
 | *Your services* | Each has **Open**, [**Restore earlier version…**](restore.md), **Change…** and **Remove…**, and **Connect again** when it is not connected. |
 | **Add Service…** | Adds a folder on a server, step by step. |
 | **Advanced Config…** | Settings that few users need. On Windows, **Change drive letter…** is here. **Limit upload speed…** sets [the fastest speed for uploads](#pause-uploads). |

@@ -504,7 +504,7 @@ func (a *app) buildMenu(always bool) {
 	if paused {
 		onClick(systray.AddMenuItem("Resume uploads", "Upload the saved files that wait on this computer"), a.pauseUploads)
 	} else {
-		onClick(systray.AddMenuItem("Pause uploads", "Keep saved files on this computer for now, for example on a slow connection"), a.pauseUploads)
+		onClick(systray.AddMenuItem("Pause uploads for 1 hour", "Keep saved files on this computer for now, for example on a slow connection"), a.pauseUploads)
 	}
 
 	systray.AddSeparator()

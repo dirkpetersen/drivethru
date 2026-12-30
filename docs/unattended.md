@@ -49,7 +49,7 @@ A number needs a unit, such as `20G` or `12h`. `off` means no limit. The values 
 drivethru-windows-amd64.exe --unattended --upload-limit 2
 ```
 
-A number is in MiB per second (`2`, `0.5`); `500K` is 500 KiB per second. The lowest limit is `1K`. The value is kept until you set it again; `off` takes the limit away. Opening files is not slowed down. The user can change the limit in the menu, under **Advanced Config…**, **Limit upload speed…** There is no option to [pause uploads](using.md#pause-uploads): a pause is the user's, and it ends when DriveThru quits.
+A number is in MiB per second (`2`, `0.5`); `500K` is 500 KiB per second. The lowest limit is `1K`. The value is kept until you set it again; `off` takes the limit away. Opening files is not slowed down. The user can change the limit in the menu, under **Advanced Config…**, **Limit upload speed…** There is no option to [pause uploads](using.md#pause-uploads): a pause is the user's, and it ends after one hour or when DriveThru quits.
 
 This is DriveThru's own limit, not rclone's `--bwlimit`.
 

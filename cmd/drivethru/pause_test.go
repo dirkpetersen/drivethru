@@ -3,7 +3,9 @@ package main
 import (
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dirkpetersen/drivethru/internal/drive"
 )
@@ -56,5 +58,25 @@ func TestPauseTexts(t *testing.T) {
 		if got := limitItem(limit); got != want {
 			t.Errorf("%d: %q, want %q", limit, got, want)
 		}
+	}
+}
+
+// A pause ends by itself, but not one that the user ended before.
+func TestPauseEndsByItself(t *testing.T) {
+	defer func(d time.Duration) { pauseFor = d; endPauseAfter(false, nil) }(pauseFor)
+	pauseFor = 50 * time.Millisecond
+	var first, second atomic.Int32
+	endPauseAfter(true, func() { first.Add(1) })
+	endPauseAfter(false, nil) // Resume uploads
+	endPauseAfter(true, func() { second.Add(1) })
+	time.Sleep(400 * time.Millisecond)
+	if first.Load() != 0 || second.Load() != 1 {
+		t.Errorf("the ended pause was ended again %d times, the running one %d times; want 0 and 1", first.Load(), second.Load())
+	}
+	if got := pauseOverText(1); !strings.Contains(got, "1 saved file is uploading now") {
+		t.Error(got)
+	}
+	if got := pauseOverText(3); !strings.Contains(got, "3 saved files are uploading now") {
+		t.Error(got)
 	}
 }
