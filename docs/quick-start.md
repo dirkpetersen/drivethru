@@ -10,7 +10,7 @@ A *service* is a folder on an SSH server. At the first start DriveThru asks for 
 | **User name** | Your user name on the server. The Enterprise edition asks only [when your computer does not know it](editions.md#user-names), and only once. |
 | **Bastion (jump) host** | Only if you must go through another server first. Otherwise leave it empty. |
 | **Service name** | The name of the folder on your drive. The default is the first part of the server name. |
-| **Folder** | A path such as `/projects/mylab`. Leave it empty for your home folder. |
+| **Folder** | The shared folder with your data, such as `/projects/mylab`. If you leave it empty you get your home folder, where you can edit files but [not store new ones](cache.md#your-home-directory). |
 | **Drive letter** (Windows) | Asked once. The default is the first free letter counting down from `T`. |
 
 ## 2. Sign in

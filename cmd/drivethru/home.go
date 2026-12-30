@@ -30,8 +30,9 @@ func (a *app) homeRefused(name string) {
 func homeText(name string) string {
 	service, _, _ := strings.Cut(name, "/")
 	return "“" + path.Base(name) + "” was not stored.\n\n" +
-		"New files and folders cannot be stored in your home directory (" + service + "). " +
-		"You can open and edit the files that are already there.\n\n" +
-		"Please store new files in another folder on the server, for example your project or data folder. " +
-		"To add it to the drive, choose “Add Service…” in the DriveThru menu."
+		"This is your home directory (" + service + "). It is meant for your settings and software, not for data. " +
+		"You can open and edit the files that are already there, but not add new ones.\n\n" +
+		"Please use a shared folder on the server for your data, even if you are the only one who uses it. " +
+		"If you do not have one, ask your research computing support.\n\n" +
+		"To add the shared folder to the drive, choose “Add Service…” in the DriveThru menu."
 }

@@ -224,7 +224,7 @@ A personal Windows PC with only a work account added does not count. Any organiz
 
 ### Uploads to the home directory
 
-By default (`HOME_NO_UPLOAD=true`) DriveThru stores no new files or folders in the user's home directory on a server; the files there can be edited. `make windows linux HOME_NO_UPLOAD=false`, or `-HomeNoUpload false` with `make.ps1`, builds without this limit.
+By default (`HOME_NO_UPLOAD=true`) DriveThru stores no new files or folders in the user's home directory on a server: home directories are for settings and software, and data belongs in a shared folder, even if only one person uses it. The files that are already there can be edited. `make windows linux HOME_NO_UPLOAD=false`, or `-HomeNoUpload false` with `make.ps1`, builds without this limit.
 
 ### Live test
 

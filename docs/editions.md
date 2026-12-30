@@ -76,7 +76,7 @@ You need [Go](https://go.dev/dl/) and Git.
 
 ## Home directory
 
-By default DriveThru stores [no new files in the home directory](cache.md#your-home-directory) on a server. The downloads are built this way. To build without this limit:
+Home directories on research computing systems are for settings and software, not for data. So by default DriveThru stores [no new files in the home directory](cache.md#your-home-directory) on a server, and tells users to use a shared folder. The downloads are built this way. To build without this limit:
 
 === "Linux and macOS"
 

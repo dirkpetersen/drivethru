@@ -36,13 +36,23 @@ An [unattended setup](unattended.md#cache) can set these three limits.
 
 ## Your home directory
 
-You cannot store new files or folders in your home directory on a server, only open and edit the files that are already there. If you copy something there, it is refused at once and DriveThru tells you why. This also applies to folders inside the home directory.
+**Put your data in a shared folder, not in your home directory.** Every user of a research computing system gets a small home directory, usually for free. It is meant for your settings and for software that you install for yourself on the system. It is not meant for data, and research computing groups discourage storing data there. So there is no good reason to copy files from your computer into it, and DriveThru does not allow it.
+
+### Where to put your files
+
+Use a shared folder on the server, for example `/projects/mylab`. This is the right place even if you are the only one who uses it: it has room for data, and you can give others access later without moving anything.
+
+1. If you do not have a shared folder yet, ask your research computing support for one.
+2. In the DriveThru menu, choose **Add Service…**
+3. Enter the path of the shared folder as the folder.
+
+### What still works in the home directory
+
+You can open and edit the files that are already there, for example settings and scripts. New files and folders are refused at once, also in the folders inside the home directory, and DriveThru tells you why.
 
 - **Office works:** the temporary files that Word, Excel and other programs make while they save are allowed. *Save As* with a new name is not.
 - **Renaming and deleting** in the home directory work.
-- **Other folders** are not affected. A link in your home directory that leads to another place on the server, such as `scratch`, accepts files.
-
-Add your project or data folder as a service of its own: choose **Add Service…** and enter its path as the folder.
+- **Links** in your home directory that lead to another place on the server, such as `scratch`, accept files.
 
 IT departments can [build DriveThru without this limit](editions.md#home-directory).
 
