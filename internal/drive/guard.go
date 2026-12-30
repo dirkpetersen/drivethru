@@ -20,6 +20,7 @@ import (
 	rfs "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/lib/encoder"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -43,6 +44,9 @@ type Guard struct {
 	held  []string             // the files of the alarm; nil when nothing is held
 	freed chan struct{}        // closed by Resume
 	quiet time.Time            // no alarm before this time
+
+	pause pause                        // the user's, see pause.go
+	limit atomic.Pointer[rate.Limiter] // of the upload speed; nil without one
 }
 
 // NewGuard returns a guard that calls alarm, in its own goroutine, when it
@@ -172,6 +176,7 @@ type guardedFs struct {
 	homes    map[string]*serverHome
 	open     openFiles
 	sent     atomic.Int64 // bytes uploaded so far
+	underway underway     // the uploads that are past admit
 	once     sync.Once
 	names    names
 	snaps    snapshots
@@ -236,6 +241,9 @@ func (g *Guard) wrapMixed(f rfs.Fs, buckets map[string]bool) *guardedFs {
 			if w.apart(src.Remote(), remote) {
 				return nil, errApart
 			}
+			if partial.MatchString(src.Remote()) {
+				defer w.underway.add(remote)() // still that upload, see settle
+			}
 			o, err := move(ctx, unguarded(src), remote)
 			if partial.MatchString(src.Remote()) { // the end of an upload
 				w.why.note(remote, err)
@@ -294,21 +302,26 @@ func (f *guardedFs) check(name string) error {
 	return nil
 }
 
-// wait returns when changes are not held.
+// wait returns when changes are not held and uploads are not paused.
 func (f *guardedFs) wait(ctx context.Context) error {
 	for {
 		f.g.mu.Lock()
-		held, freed := f.g.held != nil, f.g.freed
+		held, freed := f.g.held != nil, (<-chan struct{})(f.g.freed)
 		f.g.mu.Unlock()
+		stopped := errors.New("changes to the server are held")
 		if !held {
-			return nil
+			paused, resumed := f.g.pause.state()
+			if !paused {
+				return nil
+			}
+			freed, stopped = resumed, errPaused
 		}
 		select {
 		case <-freed:
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-f.closed:
-			return errors.New("changes to the server are held")
+			return stopped
 		}
 	}
 }
@@ -397,10 +410,12 @@ func (f *guardedFs) Put(ctx context.Context, in io.Reader, src rfs.ObjectInfo, o
 	if err != nil {
 		return nil, err
 	}
+	defer f.underway.add(src.Remote())()
+	in = f.upload(ctx, in)
 	if f.inS3(src.Remote()) {
-		return f.putS3(ctx, counter{in, &f.sent}, src, options...)
+		return f.putS3(ctx, in, src, options...)
 	}
-	o, err := f.Fs.Put(ctx, counter{in, &f.sent}, src, options...)
+	o, err := f.Fs.Put(ctx, in, src, options...)
 	f.why.note(src.Remote(), err)
 	return f.object(o), err
 }
@@ -471,7 +486,8 @@ func (o *guardedObject) Update(ctx context.Context, in io.Reader, src rfs.Object
 	if err != nil {
 		return err
 	}
-	err = o.Object.Update(ctx, counter{in, &o.f.sent}, src, options...)
+	defer o.f.underway.add(src.Remote())()
+	err = o.Object.Update(ctx, o.f.upload(ctx, in), src, options...)
 	o.f.why.note(src.Remote(), err)
 	return err
 }

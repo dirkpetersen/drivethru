@@ -19,6 +19,7 @@ type Upload struct {
 	Name    string // service/folder/file
 	Size    int64
 	Active  bool          // uploading now
+	Paused  bool          // waits until the user resumes the uploads
 	Failing bool          // the last try failed
 	Next    time.Duration // until the next try, when it is not active
 	Error   string        // why the last try failed, if known
@@ -36,8 +37,12 @@ func (m *Mounted) Queue() []Upload { return queueOf(m.mp.VFS, m.f) }
 
 func queueOf(v *vfs.VFS, f *guardedFs) []Upload {
 	var l []Upload
+	paused := f.g.UploadsPaused()
 	for _, q := range uploadQueue(v, f) {
 		u := Upload{Name: q.Name, Size: q.Size, Active: q.Uploading, Failing: uploadFails(v, q), Next: max(0, time.Duration(q.Expiry*float64(time.Second)))}
+		if paused && !f.underway.has(q.Name) { // nothing is tried, so nothing fails
+			u.Active, u.Failing, u.Paused = false, false, true
+		}
 		if u.Failing {
 			u.Error = f.why.of(q.Name)
 		}

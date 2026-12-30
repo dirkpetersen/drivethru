@@ -46,10 +46,10 @@ func (a *app) waiting() (list []drive.Upload, note string, m *drive.Mounted) {
 		return nil, "The drive is not connected.", nil
 	}
 	list = m.Queue()
-	return list, queueNote(list, a.guard.Held() != nil), m
+	return list, queueNote(list, a.guard.Held() != nil, a.guard.UploadsPaused()), m
 }
 
-func queueNote(list []drive.Upload, held bool) string {
+func queueNote(list []drive.Upload, held, paused bool) string {
 	failing := 0
 	for _, u := range list {
 		if u.Failing {
@@ -59,6 +59,10 @@ func queueNote(list []drive.Upload, held bool) string {
 	switch {
 	case held:
 		return "DriveThru holds back all changes, because files look encrypted. Choose \"Review encrypted files…\" in the menu."
+	case paused && len(list) == 0:
+		return "Uploads are paused. All saved files are on the server."
+	case paused:
+		return "Uploads are paused. " + countOf(len(list), "saved file") + " not on the server yet. A copy of each is safe on this computer. Choose \"Resume uploads\" in the menu to upload them."
 	case len(list) == 0:
 		return "All saved files are on the server."
 	case failing > 0:
@@ -82,6 +86,8 @@ func uploadState(u drive.Upload, held bool) string {
 			s += ": " + printable(u.Error)
 		}
 		return s
+	case u.Paused:
+		return "Paused"
 	case u.Active:
 		return "Uploading"
 	}
@@ -120,7 +126,7 @@ func (a *app) queueReply() string {
 	held := a.guard.Held() != nil
 	now := "0"
 	for _, u := range list {
-		if !u.Active && !held {
+		if !u.Active && !held && !u.Paused {
 			now = "1"
 		}
 	}
@@ -156,7 +162,7 @@ func (a *app) listUploads(caption string) {
 	if len(lines) > 0 {
 		text += "\n\n" + strings.Join(lines, "\n")
 	}
-	if len(list) == 0 || held || m == nil {
+	if len(list) == 0 || held || m == nil || a.guard.UploadsPaused() {
 		dialog.Info(a.ctx, caption, text)
 		return
 	}

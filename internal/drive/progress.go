@@ -1,9 +1,7 @@
 package drive
 
 import (
-	"io"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rclone/rclone/fs/accounting"
@@ -33,7 +31,8 @@ type sample struct {
 // update returns how much of the queue's bytes, with those that were already
 // uploaded, are on the servers, and the speed in bytes per second (0 while
 // unknown). sent has the bytes of each running upload by file name, total
-// those of all uploads ever.
+// those of all uploads ever
+// (uploadReader counts them).
 func (p *progress) update(queue []writeback.QueueInfo, sent map[string]int64, total int64, now time.Time) (percent int, speed float64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -95,16 +94,4 @@ func sentBytes() map[string]int64 {
 		}
 	}
 	return m
-}
-
-// counter counts what is read from r.
-type counter struct {
-	r io.Reader
-	n *atomic.Int64
-}
-
-func (c counter) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n.Add(int64(n))
-	return n, err
 }

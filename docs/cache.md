@@ -1,6 +1,6 @@
 # Files and cache
 
-DriveThru keeps the files you open in a cache on your computer. That makes them fast and lets Office work as usual. When you save, the file goes to the cache at once and to the server about 5 seconds later.
+DriveThru keeps the files you open in a cache on your computer. That makes them fast and lets Office work as usual. When you save, the file goes to the cache at once and to the server about 5 seconds later. If you [pause the uploads](using.md#pause-uploads), it waits in the cache until you resume.
 
 ## What this means for you
 
