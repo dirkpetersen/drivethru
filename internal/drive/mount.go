@@ -25,6 +25,8 @@ import (
 	"github.com/rclone/rclone/vfs"
 	"github.com/rclone/rclone/vfs/vfscache/writeback"
 	"github.com/rclone/rclone/vfs/vfscommon"
+
+	"github.com/dirkpetersen/drivethru/internal/awsconf"
 )
 
 // Settings from the rclone mount and VFS docs (v1.76), chosen so Office and
@@ -206,14 +208,33 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 		return nil, fmt.Errorf("setting up rclone: %w", err)
 	}
 	var (
-		mu     sync.Mutex
-		wg     sync.WaitGroup
-		remote = map[string]string{}
-		homes  = map[string]*serverHome{}
-		failed = map[string]error{}
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		remote  = map[string]string{}
+		homes   = map[string]*serverHome{}
+		buckets = map[string]bool{}
+		failed  = map[string]error{}
 	)
 	for _, s := range services {
 		wg.Go(func() {
+			if s.S3() { // no request: a bucket needs no connection
+				p, err := awsconf.Find(s.Profile)
+				r := ""
+				if err == nil {
+					r, err = s3Remote(p, s)
+				}
+				if err == nil {
+					_, err = cache.Get(s3Context(ctx), r) // combine takes it from this cache
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					failed[s.Name] = err
+					return
+				}
+				remote[s.Name], buckets[s.Name] = r, true
+				return
+			}
 			r, err := sftpRemote(s, sshCmd(s.Alias))
 			if err == nil {
 				_, err = cache.Get(ctx, r) // combine takes it from this cache
@@ -246,10 +267,20 @@ func Mount(ctx context.Context, d Drive, g *Guard, services []Service, sshCmd fu
 	if err != nil {
 		return nil, fmt.Errorf("putting the services together: %w", err)
 	}
-	w := g.wrap(f)
+	if len(buckets) == 0 {
+		buckets = nil
+	} else {
+		for name := range remote {
+			buckets[name] = buckets[name]
+		}
+	}
+	w := g.wrapMixed(f, buckets)
 	w.servers = map[string]string{}
 	for _, s := range services {
 		w.servers[s.Name] = s.Alias
+		if s.S3() {
+			w.servers[s.Name] = "s3 " + s.Name
+		}
 	}
 	if HomeNoUpload {
 		w.home, w.homes = newHomeRule(homes, g.OnRefuse), homes

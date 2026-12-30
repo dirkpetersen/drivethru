@@ -83,6 +83,7 @@ for ($i = 0; $i -lt [int]$env:DT_COUNT; $i++) {
   $l.MaximumSize = New-Object System.Drawing.Size(460,0); $l.Margin = New-Object System.Windows.Forms.Padding(0,8,0,2)
   $t = New-Object System.Windows.Forms.TextBox
   $t.Text = [Environment]::GetEnvironmentVariable("DT_V$i"); $t.Width = 460; $t.AccessibleName = $l.Text
+  $t.UseSystemPasswordChar = [Environment]::GetEnvironmentVariable("DT_S$i") -eq '1'
   $t.Margin = New-Object System.Windows.Forms.Padding(0,0,0,2)
   $g.Controls.Add($l); $g.Controls.Add($t); $boxes += $t
 }
@@ -106,6 +107,9 @@ func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	for i, f := range fields {
 		n := strconv.Itoa(i)
 		cmd.Env = append(cmd.Env, "DT_L"+n+"="+f.Label, "DT_V"+n+"="+f.Value)
+		if f.Secret {
+			cmd.Env = append(cmd.Env, "DT_S"+n+"=1")
+		}
 	}
 	out, err := cmd.Output()
 	if err != nil {

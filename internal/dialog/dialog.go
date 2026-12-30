@@ -22,8 +22,9 @@ func Ask(ctx context.Context, title, prompt, def string, secret bool) (string, e
 
 // Field is one line of a Form.
 type Field struct {
-	Label string
-	Value string // the current value
+	Label  string
+	Value  string // the current value
+	Secret bool   // hide what is typed
 }
 
 // Form shows all fields in one dialog and returns their new values, in order.

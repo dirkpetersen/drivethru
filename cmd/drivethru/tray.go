@@ -165,6 +165,7 @@ func (a *app) start() {
 			a.rebuildMenu()
 		}
 		a.mu.Lock()
+		a.d = d // may have settings without a service
 		a.first.options(&a.d)
 		note := a.first.moveCache(&a.d)
 		a.mu.Unlock()
@@ -217,6 +218,9 @@ func enforceAccount(d drive.Drive) (drive.Drive, error) {
 	}
 	changed := false
 	for _, s := range d.Services {
+		if s.S3() {
+			continue
+		}
 		old := s
 		if err := useAccount(&s, d.Account); err != nil {
 			return d, err
@@ -496,10 +500,12 @@ func (a *app) buildMenu(always bool) {
 		if connected && !on[s.Name] {
 			text += " (not connected)"
 		}
-		it := systray.AddMenuItem(text, s.Host)
+		it := systray.AddMenuItem(text, s.Where())
 		if on[s.Name] {
 			onClick(it.AddSubMenuItem("Open", ""), func() { a.openDrive(s.Name) })
-			onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the snapshots of the server"), func() { a.restoreFile(s, "") })
+			if !s.S3() {
+				onClick(it.AddSubMenuItem("Restore earlier version…", "Get back an old or deleted file from the snapshots of the server"), func() { a.restoreFile(s, "") })
+			}
 		} else if connected {
 			onClick(it.AddSubMenuItem("Connect again", ""), func() { a.connectService(s) })
 		}
@@ -509,8 +515,14 @@ func (a *app) buildMenu(always bool) {
 	onClick(systray.AddMenuItem("Add Service…", "Add a folder on an SSH server to the drive"), a.addService)
 	systray.AddSeparator()
 
-	if runtime.GOOS == "windows" {
-		onClick(systray.AddMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
+	if runtime.GOOS == "windows" || drive.HasS3 {
+		adv := systray.AddMenuItem("Advanced Config…", "Settings that few users need")
+		if runtime.GOOS == "windows" {
+			onClick(adv.AddSubMenuItem("Change drive letter…", "Use another drive letter"), a.changeLetter)
+		}
+		if drive.HasS3 {
+			onClick(adv.AddSubMenuItem("Add S3 Service…", "Add a bucket on Amazon S3 or a local S3 service to the drive"), a.addS3)
+		}
 	}
 	if macFUSE {
 		text, use := "Use macFUSE", macMount == drive.MacFUSE || macMount == drive.MacFSKit
@@ -594,7 +606,7 @@ func (a *app) connectNow(auto bool) {
 	if !auto {
 		a.setProblem(false)
 	}
-	problems, offline := a.connectAll()
+	problems, offline := a.connectAll(auto)
 	stopped := false
 	a.mu.Lock()
 	a.problem = len(problems) > 0
@@ -626,7 +638,7 @@ func (a *app) connectNow(auto bool) {
 // connectAll does the work of connect and returns what to tell the user.
 // offline is set when there is no drive only because of the network: it is one
 // of the errors, sshx.ErrHungUp first.
-func (a *app) connectAll() (problems []string, offline error) {
+func (a *app) connectAll(auto bool) (problems []string, offline error) {
 	a.mu.Lock()
 	d, on := a.d, a.m != nil
 	a.mu.Unlock()
@@ -650,9 +662,17 @@ func (a *app) connectAll() (problems []string, offline error) {
 	if err != nil {
 		return []string{err.Error()}, nil
 	}
-	var ready []drive.Service
+	var ready, buckets []drive.Service
 	logins := map[string]error{} // by alias: services can share a sign-in
 	for _, s := range d.Services {
+		if s.S3() { // needs no sign-in
+			if err := s3Usable(d, s); err != nil {
+				problems = append(problems, s.Name+": "+err.Error())
+			} else {
+				buckets = append(buckets, s)
+			}
+			continue
+		}
 		err, done := logins[s.Alias]
 		if !done {
 			a.setStatus("Signing in to " + s.Host + "…")
@@ -667,15 +687,27 @@ func (a *app) connectAll() (problems []string, offline error) {
 		}
 	}
 	if len(ready) == 0 || a.ctx.Err() != nil {
+		refused := false
 		for _, err := range logins {
 			if !errors.Is(err, sshx.ErrUnreachable) {
-				return problems, nil
-			}
-			if offline == nil || errors.Is(err, sshx.ErrHungUp) {
+				refused = true
+			} else if offline == nil || errors.Is(err, sshx.ErrHungUp) {
 				offline = err
 			}
 		}
-		return problems, offline
+		if refused {
+			offline = nil
+		}
+		// By itself DriveThru waits for the servers, because they cannot be
+		// added to a connected drive. The user can have the buckets at once.
+		if len(buckets) == 0 || a.ctx.Err() != nil || auto && offline != nil {
+			return problems, offline
+		}
+		offline = nil
+	}
+	if len(buckets) > 0 {
+		ready = append(ready, buckets...)
+		setBucketIcon()
 	}
 	a.setStatus("Connecting the drive…")
 	m, err := drive.Mount(a.ctx, d, a.guard, ready, func(alias string) []string { return []string{exe, "ssh-exec", alias} })
@@ -690,6 +722,9 @@ func (a *app) connectAll() (problems []string, offline error) {
 	a.mu.Unlock()
 	if err := setExplorer(m.Point); err != nil {
 		log.Printf("adding the entry to File Explorer: %v", err)
+	}
+	if len(buckets) > 0 {
+		go a.checkBuckets(m)
 	}
 	asked := a.macAsked
 	a.macAsked = false
@@ -808,7 +843,8 @@ func (a *app) checkSettings() {
 // askAccount asks once for the user name when this computer does not know it,
 // and returns d with it. The caller is between begin and end.
 func (a *app) askAccount(d drive.Drive) (drive.Drive, error) {
-	if !managed.Enterprise || signInName(d.Account) != "" {
+	ssh := slices.ContainsFunc(d.Services, func(s drive.Service) bool { return !s.S3() })
+	if !managed.Enterprise || !ssh || signInName(d.Account) != "" {
 		return d, nil
 	}
 	n, err := askUserName(a.ctx, "")
@@ -1113,6 +1149,10 @@ func (a *app) addService() {
 // editService shows all settings of the service old in one dialog, again
 // with what was typed when something is wrong.
 func (a *app) editService(old drive.Service) {
+	if old.S3() {
+		a.editS3(old)
+		return
+	}
 	s := old
 	for {
 		fields := []struct {
@@ -1193,7 +1233,7 @@ func put(d *drive.Drive, old string, s drive.Service) error {
 }
 
 func (a *app) removeService(s drive.Service) {
-	if !dialog.Confirm(a.ctx, title, "Remove "+s.Name+" from the drive?\n\nThe files on "+s.Host+" are not touched.") {
+	if !dialog.Confirm(a.ctx, title, "Remove "+s.Name+" from the drive?\n\nThe files on "+s.Where()+" are not touched.") {
 		return
 	}
 	a.change(func(d *drive.Drive) error {

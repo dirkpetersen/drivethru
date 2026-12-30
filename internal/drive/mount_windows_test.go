@@ -24,6 +24,27 @@ var (
 	wrapServer  func(string) cephFs // for TestSnapshotFolders
 )
 
+// testShare gives the drive of this test its own share name, and waits until
+// no other test process uses it: Windows has a share name only once. The lock
+// goes away with the process.
+func testShare(t *testing.T) {
+	t.Helper()
+	share = `\\rclone\DriveThruTest`
+	name, err := windows.UTF16PtrFromString(filepath.Join(os.TempDir(), "drivethru-test-drive.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, new(windows.Overlapped)); err != nil {
+		windows.CloseHandle(h)
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { windows.CloseHandle(h) })
+}
+
 // mountLocal shows two temporary local folders as the services one and two,
 // with DriveThru's own mount settings, and returns the drive's root, e.g. Z:\.
 func mountLocal(t *testing.T) string { return mountRule(t, nil) }
@@ -34,7 +55,7 @@ func mountRule(t *testing.T, r *homeRule) string {
 		t.Skip("WinFsp is not installed")
 	}
 	t.Setenv("LocalAppData", t.TempDir()) // the VFS cache; not the user's own
-	share = `\\rclone\DriveThruTest`
+	testShare(t)
 	if err := initRclone(); err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func snapshotsOf(v *vfs.VFS) *guardedFs {
 
 // findSnapshot makes a hidden snapshot folder in the path name known to v.
 func (f *guardedFs) findSnapshot(v *vfs.VFS, name string) {
-	if f == nil || !strings.Contains(name, "/.") {
+	if f == nil || !strings.Contains(name, "/.") || f.inS3(name) {
 		return
 	}
 	name = cleanName(name)

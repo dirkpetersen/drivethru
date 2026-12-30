@@ -90,7 +90,7 @@ DriveThru looks for a new release on GitHub once a day, downloads it in the back
 
 To add another server or folder, choose **Add Service…** in the menu. It appears next to the others on the same drive. Services on the same server with the same user name share one sign-in.
 
-Click the tray icon for **Open drive**, **Waiting uploads…**, **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Change drive letter…** (Windows), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
+Click the tray icon for **Open drive**, **Waiting uploads…**, **Disconnect**, your services (each with **Open**, **Restore earlier version…**, **Change…** and **Remove…**), **Add Service…**, **Advanced Config…** (on Windows with **Change drive letter…**), **Use macFUSE** (Macs that have it), **Start when I log in**, **Clear cache…**, **Report a problem…** (a file and an email draft for your IT support), **About DriveThru…** and **Quit DriveThru**. **Change…** shows all settings of a service in one window.
 
 The color of the icon shows what happens with your files; the first line of the menu says it in words:
 
@@ -227,7 +227,7 @@ A personal Windows PC with only a work account added does not count. Any organiz
 
 ### Uploads to the home directory
 
-By default (`HOME_NO_UPLOAD=true`) DriveThru stores no new files or folders in the user's home directory on a server; the files there can be edited. `make windows linux HOME_NO_UPLOAD=false`, or `-HomeNoUpload false` with `make.ps1`, builds without this limit.
+By default (`HOME_NO_UPLOAD=true`) DriveThru stores no new files or folders in the user's home directory on a server: home directories are for settings and software, and data belongs in a shared folder, even if only one person uses it. The files that are already there can be edited. `make windows linux HOME_NO_UPLOAD=false`, or `-HomeNoUpload false` with `make.ps1`, builds without this limit.
 
 ### Live test
 

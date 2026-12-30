@@ -50,18 +50,19 @@ func notice(title, msg string) func() {
 }
 
 // editScript (JavaScript for Automation) shows an alert with a text field per
-// value. Its arguments are the title, then label and value of each field.
+// value. Its arguments are the title, then label, value and "secret" or "" of
+// each field.
 const editScript = `ObjC.import('Cocoa');
 function run(argv) {
   const app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
-  const n = (argv.length - 1) / 2, view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 420, n * 50)), boxes = [];
+  const n = (argv.length - 1) / 3, view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 420, n * 50)), boxes = [];
   for (let i = 0; i < n; i++) {
     const y = (n - 1 - i) * 50;
-    const l = $.NSTextField.labelWithString(argv[1 + 2 * i]);
+    const l = $.NSTextField.labelWithString(argv[1 + 3 * i]);
     l.frame = $.NSMakeRect(0, y + 26, 420, 18);
-    const t = $.NSTextField.alloc.initWithFrame($.NSMakeRect(0, y, 420, 24));
-    t.stringValue = argv[2 + 2 * i];
+    const t = (argv[3 + 3 * i] ? $.NSSecureTextField : $.NSTextField).alloc.initWithFrame($.NSMakeRect(0, y, 420, 24));
+    t.stringValue = argv[2 + 3 * i];
     view.addSubview(l); view.addSubview(t); boxes.push(t);
   }
   for (let i = 0; i + 1 < n; i++) boxes[i].nextKeyView = boxes[i + 1];
@@ -77,7 +78,11 @@ function run(argv) {
 func form(ctx context.Context, title string, fields []Field) ([]string, error) {
 	args := []string{"-l", "JavaScript", "-e", editScript, title}
 	for _, f := range fields {
-		args = append(args, f.Label, f.Value)
+		secret := ""
+		if f.Secret {
+			secret = "secret"
+		}
+		args = append(args, f.Label, f.Value, secret)
 	}
 	out, err := exec.CommandContext(ctx, "osascript", args...).Output()
 	if err != nil {

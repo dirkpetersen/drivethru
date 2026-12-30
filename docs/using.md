@@ -44,7 +44,7 @@ If you wait, shut down again when the icon is blue. If you go on, no saved file 
 | **Waiting uploads…** | Shows the saved files that are [not on the server yet](#files-that-wait-for-their-upload). |
 | *Your services* | Each has **Open**, [**Restore earlier version…**](restore.md), **Change…** and **Remove…**, and **Connect again** when it is not connected. |
 | **Add Service…** | Adds a folder on a server, step by step. |
-| **Change drive letter…** | Windows only. |
+| **Advanced Config…** | Settings that few users need. On Windows, **Change drive letter…** is here. |
 | **Use macFUSE** | Only on a Mac with [macFUSE](how-it-works.md#macfuse). Off means NFS. |
 | **Start when I log in** | On by default. |
 | **Clear cache…** | Removes [the copies on this computer](cache.md#clear-the-cache) that are also on the server. |

@@ -28,6 +28,10 @@ type Drive struct {
 	// Account is the user name on every server (Enterprise edition), as the
 	// user typed it. "" means not asked, or that the computer knows it.
 	Account string `json:"account,omitempty"`
+	// For S3, from the options of the organization: the address that new
+	// profiles start with, and the only servers to use (none: any).
+	S3Endpoint string   `json:"s3_endpoint,omitempty"`
+	S3Allow    []string `json:"s3_allow,omitempty"`
 }
 
 // Service is one folder on an SSH server, shown as the folder Name of the drive.
@@ -39,6 +43,10 @@ type Service struct {
 	Jump  string `json:"jump,omitempty"`  // bastion in ProxyJump form, e.g. "me@bastion.example.edu"
 	Root  string `json:"root,omitempty"`  // remote folder; "" means the home folder
 	Alias string `json:"alias,omitempty"` // SSH config alias DriveThru uses for Host
+
+	// A bucket has these and Name and Root, and nothing for SSH.
+	Bucket  string `json:"bucket,omitempty"`
+	Profile string `json:"profile,omitempty"` // in ~/.aws, with the keys
 }
 
 // UNC is the network path Windows shows for the drive. Windows needs a
@@ -146,7 +154,11 @@ func (s *Service) Clean() error {
 	s.Jump = strings.TrimSpace(s.Jump)
 	s.Name = strings.Trim(strings.TrimSpace(s.Name), `\/`)
 	s.Root = strings.TrimSpace(s.Root)
-	if s.Host == "" {
+	if s.S3() {
+		if err := s.cleanBucket(); err != nil {
+			return err
+		}
+	} else if s.Host == "" {
 		return errors.New("the server name is empty")
 	}
 	if strings.ContainsAny(s.Host+s.User+s.Jump, " \t\r\n\"'\\") {
@@ -230,6 +242,9 @@ func (d Drive) MountPoint() (string, error) {
 // UseAccount makes every service, and every bastion, use the user name name
 // (Enterprise edition). With "" the name is still unknown.
 func (s *Service) UseAccount(name string) {
+	if s.S3() {
+		return
+	}
 	s.User = name
 	s.Jump = strings.TrimSpace(s.Jump)
 	if s.Jump == "" {

@@ -15,9 +15,11 @@ func TestDialogsOpen(t *testing.T) {
 	}
 	const msg = "It's a \"test\" with 100 % & ümlauts.\n\nhpc/a b.docx"
 	for name, open := range map[string]func(context.Context){
-		"ask":     func(ctx context.Context) { Ask(ctx, "DriveThru", msg, "default", false) },
-		"secret":  func(ctx context.Context) { Ask(ctx, "DriveThru", msg, "", true) },
-		"form":    func(ctx context.Context) { Form(ctx, "DriveThru", []Field{{"SSH server", "a"}, {"Folder", ""}}) },
+		"ask":    func(ctx context.Context) { Ask(ctx, "DriveThru", msg, "default", false) },
+		"secret": func(ctx context.Context) { Ask(ctx, "DriveThru", msg, "", true) },
+		"form": func(ctx context.Context) {
+			Form(ctx, "DriveThru", []Field{{Label: "SSH server", Value: "a"}, {Label: "Secret", Secret: true}})
+		},
 		"confirm": func(ctx context.Context) { Confirm(ctx, "DriveThru", msg) },
 		"warn":    func(ctx context.Context) { Warn(ctx, "DriveThru", msg) },
 		"choose":  func(ctx context.Context) { Choose(ctx, "DriveThru", msg, []string{"a \"b\"", "ü/", "c"}) },

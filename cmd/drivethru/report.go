@@ -96,6 +96,10 @@ func (a *app) reportText() string {
 	head("Connection test")
 	p, err := sshconfig.DefaultPaths()
 	for _, s := range d.Services {
+		if s.S3() {
+			fmt.Fprintf(&b, "%s: a bucket, not tested\n", s.Name)
+			continue
+		}
 		if err != nil {
 			fmt.Fprintln(&b, err)
 			break
