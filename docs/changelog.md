@@ -16,6 +16,8 @@
 **Fixed**
 
 - **Saved changes could be lost or damaged** when another program, such as a virus scanner or a preview, had the same file open at that moment. This is a problem in rclone that DriveThru now [prevents](cache.md#saving-while-another-program-reads). It is in all earlier versions of DriveThru: please upgrade.
+- On a Mac, hidden files named `.nfs.…` could stay on the server after a program replaced an open file. DriveThru now deletes them when it disconnects.
+- On a Mac, a file in your home folder on the server could not be deleted while a program had it open.
 - On Linux without the package `fuse3`, DriveThru now says what is missing. The documentation lists [the packages that Linux needs](install.md#linux-packages).
 
 **Good to know**

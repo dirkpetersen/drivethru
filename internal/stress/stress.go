@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,13 +26,12 @@ type Result struct {
 }
 
 type worker struct {
-	folders bool   // rename the folder too
-	dir     string // below root
-	root    string
-	r       *rand.Rand
-	files   map[string][]byte
-	res     *Result
-	mu      *sync.Mutex
+	dir   string // below root
+	root  string
+	r     *rand.Rand
+	files map[string][]byte
+	res   *Result
+	mu    *sync.Mutex
 }
 
 // InChild runs Run in another process, this test program with the test
@@ -80,17 +78,6 @@ func Child() (bool, error) {
 	return true, os.WriteFile(os.Getenv("STRESS_OUT"), b, 0o600)
 }
 
-// still is how many of the four programs never rename their folder.
-const still = 2
-
-// leftOver reports whether the file is what macOS makes of a file on NFS that
-// is deleted while it is open. It removes the file when the last program
-// closes it, but by its path, which fails after the folder was renamed.
-func leftOver(name string) bool {
-	dir, file, _ := strings.Cut(name, "/")
-	return strings.HasPrefix(file, ".nfs.") && dir >= fmt.Sprintf("w%d", still)
-}
-
 // Run works in the empty folder root for d.
 func Run(root string, seed uint64, d time.Duration) *Result {
 	res := &Result{Files: map[string][]byte{}}
@@ -100,7 +87,7 @@ func Run(root string, seed uint64, d time.Duration) *Result {
 	end := time.Now().Add(d)
 	for i := range 4 {
 		w := &worker{
-			folders: i >= still, dir: fmt.Sprintf("w%d", i), root: root, r: rand.New(rand.NewPCG(seed, uint64(i))),
+			dir: fmt.Sprintf("w%d", i), root: root, r: rand.New(rand.NewPCG(seed, uint64(i))),
 			files: map[string][]byte{}, res: res, mu: &mu,
 		}
 		if err := os.Mkdir(filepath.Join(root, w.dir), 0o777); err != nil {
@@ -199,11 +186,7 @@ func (w *worker) step() {
 			w.res.Wrong = append(w.res.Wrong, fmt.Sprintf("%s/%s %s: %v", w.dir, n, what, err))
 		}
 	}
-	ops := 8
-	if !w.folders {
-		ops = 7
-	}
-	op := w.r.IntN(ops)
+	op := w.r.IntN(8)
 	if !there {
 		op = 0
 	}
@@ -325,9 +308,6 @@ func (r *Result) Check(list []string, read func(name string) ([]byte, error)) (w
 	seen := map[string]bool{}
 	for _, n := range list {
 		seen[n] = true
-		if leftOver(n) {
-			continue
-		}
 		want, ok := r.Files[n]
 		if !ok {
 			wrong = append(wrong, n+" is on the server, but must not be")

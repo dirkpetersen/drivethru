@@ -37,13 +37,11 @@ func TestStress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := m.Unmount(); err != nil {
-			t.Error(err)
-		}
-	}()
 	stressDrive(t, filepath.Join(m.Point, "one"), server, func() {
 		time.Sleep(time.Second) // the system closes files a little later
 		waitUploads(m.mp.VFS, m.f)
+		if err := m.Unmount(); err != nil { // also deletes what macOS left
+			t.Error(err)
+		}
 	})
 }
