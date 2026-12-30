@@ -976,7 +976,8 @@ func Connect(ctx context.Context, alias string, pr Prompter, opts ConnectOptions
 
 // hungUp reports whether err shows the other side closed the connection.
 func hungUp(err error) bool {
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ENOTCONN) // macOS, when it closed before the first write
 }
 
 // cachedOnlyPrefix marks a local login (the SSH user name on the helper

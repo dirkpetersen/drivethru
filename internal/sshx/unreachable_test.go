@@ -3,14 +3,30 @@ package sshx
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/dirkpetersen/drivethru/internal/sshconfig"
 	"github.com/dirkpetersen/drivethru/internal/sshx/sshtest"
 )
+
+// Every way in which systems report that the other side closed the connection.
+func TestHungUp(t *testing.T) {
+	for _, e := range []error{io.EOF, syscall.EPIPE, syscall.ECONNRESET, syscall.ENOTCONN} {
+		if !hungUp(fmt.Errorf("ssh: handshake failed: %w", &net.OpError{Op: "write", Net: "unix", Err: os.NewSyscallError("write", e)})) {
+			t.Errorf("%v is not recognized", e)
+		}
+	}
+	if hungUp(syscall.ECONNREFUSED) || hungUp(nil) {
+		t.Error("recognized too much")
+	}
+}
 
 // TestUnreachable: only a network problem counts as one, also after the relay
 // from the helper. A refused password must never look like it, because the

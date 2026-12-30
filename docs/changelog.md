@@ -6,6 +6,10 @@
 
 - `--cache-dir` puts the [cache in another folder](cache.md#another-folder-for-the-cache), for example when your home folder is on a network drive or has a quota.
 
+**Fixed**
+
+- On a Mac, connecting could fail with *helper login: ... socket is not connected* when the process that holds your sign-in was just ending. DriveThru now starts a new one.
+
 ## v1.2.3
 
 **New**

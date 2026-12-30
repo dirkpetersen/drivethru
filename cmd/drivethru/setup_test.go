@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -166,12 +167,16 @@ func TestCacheDirOption(t *testing.T) {
 		t.Setenv(k, t.TempDir()) // not the user's own cache
 	}
 	dir := filepath.Join(t.TempDir(), "cache")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	d := drive.Drive{Letter: "Q"}
 	for _, c := range []struct{ arg, want, note string }{
 		{dir, dir, "The cache is now in " + dir + "."},
 		{"", dir, ""}, // not given: it stays
 		{"auto", "", "The cache is now in "},
-		{filepath.Join(dir, "\x01?", "x") + "\n", "", "The cache folder"},
+		{filepath.Join(file, "x"), "", "The cache folder"},
 	} {
 		o := setup{cacheDir: c.arg}
 		if note := o.moveCache(&d); d.CacheDir != c.want || !strings.HasPrefix(note, c.note) || c.note == "" && note != "" {
